@@ -243,3 +243,4 @@ a.linkbtn { color:inherit; text-decoration:none; display:inline-block; }
 .warnlist { list-style:none; } .warnlist li { padding:.15rem 0; } .warnlist li::before { content:"⚠ "; }
 .ghost-select { background:var(--card2); border:1px solid var(--line); border-radius:8px; padding:.35rem .5rem; font-size:.8rem; max-width:220px; }
 .acc td { white-space:normal; } .acc td:first-child { width:55%; }
+.kpi-grid .kpi:first-child { border-color:color-mix(in srgb, var(--red) 60%, var(--line)); background:linear-gradient(160deg, color-mix(in srgb, var(--red) 12%, var(--card)), var(--card) 70%); }

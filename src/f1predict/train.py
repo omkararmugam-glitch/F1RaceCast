@@ -32,10 +32,24 @@ def current_champion():
     return joblib.load(PROD / "model.joblib"), json.loads(meta.read_text())
 
 
+def champion_is_stale() -> bool:
+    """True when the saved model was trained by older code (different features or model layout),
+    e.g. on a long-running Streamlit Cloud container after a git push."""
+    model, meta = current_champion()
+    if model is None:
+        return True
+    try:
+        return list(model.features) != list(config.FEATURES) or not hasattr(model, "est_noquali") \
+            or "head_to_head_finishers_acc" not in meta.get("candidate", {})
+    except Exception:
+        return True
+
+
 def evaluation_gate(candidate: dict, baseline: dict, champion: dict | None) -> dict:
     checks = {
         "beats_grid_baseline": candidate["position_mae"] < baseline["position_mae"] - config.GATE["max_position_mae_vs_baseline"],
         "min_rank_correlation": candidate["spearman"] >= config.GATE["min_spearman"],
+        "beats_grid_head_to_head": candidate.get("head_to_head_finishers_acc", 1) > baseline.get("head_to_head_finishers_acc", 0),
     }
     if champion is not None:
         checks["no_regression_vs_champion"] = candidate["position_mae"] <= champion["position_mae"] + config.GATE["max_regression_vs_champion"]

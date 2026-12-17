@@ -248,7 +248,7 @@ async function loadMlops() {
   $("#eval-eyebrow").textContent = `Held-out test · ${card.test_seasons.join("–")}`;
   $("#eval-meta").innerHTML = `<span>${c.n_races} races the model never trained on</span><span>compared with “everyone finishes where they start”</span><span>run ${card.run_id.slice(0, 8)}</span>`;
 
-  const kpis = [["Position error", c.position_mae, b.position_mae, true, (v) => v.toFixed(2)], ["Rank correlation", c.spearman, b.spearman, false, (v) => v.toFixed(2)],
+  const kpis = [["Head-to-head accuracy", c.head_to_head_finishers_acc, b.head_to_head_finishers_acc, false, pct], ["Position error", c.position_mae, b.position_mae, true, (v) => v.toFixed(2)],
     ["Top 10 correct", c.top10_hit, b.top10_hit, false, pct], ["Podium correct", c.podium_hit, b.podium_hit, false, pct], ["Winner correct", c.winner_hit, b.winner_hit, false, pct]];
   $("#eval-kpis").innerHTML = kpis.map(([l, m, base, lower, f]) => {
     const better = lower ? m < base : m > base, same = Math.abs(m - base) < 1e-9, mx = Math.max(m, base) * 1.05;
@@ -263,6 +263,7 @@ async function loadMlops() {
 
   const labels = { beats_grid_baseline: ["Beats the grid-only baseline", `${c.position_mae.toFixed(2)} vs ${b.position_mae.toFixed(2)}`],
     min_rank_correlation: ["Rank correlation at least 0.6", c.spearman.toFixed(2)],
+    beats_grid_head_to_head: ["Beats the grid on head-to-head accuracy", `${pct(c.head_to_head_finishers_acc)} vs ${pct(b.head_to_head_finishers_acc)}`],
     no_regression_vs_champion: ["No worse than the previous model", card.champion ? `${c.position_mae.toFixed(2)} vs ${card.champion.position_mae.toFixed(2)}` : ""] };
   $("#gate").innerHTML = Object.entries(card.gate.checks).map(([k, v]) => `<li><span class="ic ${v ? "y" : "n"}">${v ? "✓" : "✕"}</span>${labels[k]?.[0] || k}<small>${labels[k]?.[1] || ""}</small></li>`).join("");
   $("#gate-pill").textContent = card.gate.passed ? "promoted" : "blocked"; $("#gate-pill").className = `pill ${card.gate.passed ? "ok" : "bad"}`;
@@ -385,7 +386,7 @@ function renderUpload(r, name) {
   $("#up-scores").classList.toggle("hidden", !scored);
   if (scored) {
     const c = r.model, b = r.baseline;
-    const kpis = [["Position error", c.position_mae, b.position_mae, true, (v) => v.toFixed(2)], ["Rank correlation", c.spearman, b.spearman, false, (v) => v.toFixed(2)],
+    const kpis = [["Head-to-head accuracy", c.head_to_head_finishers_acc, b.head_to_head_finishers_acc, false, pct], ["Position error", c.position_mae, b.position_mae, true, (v) => v.toFixed(2)],
       ["Top 10 correct", c.top10_hit, b.top10_hit, false, pct], ["Podium correct", c.podium_hit, b.podium_hit, false, pct], ["Winner correct", c.winner_hit, b.winner_hit, false, pct]];
     $("#up-kpis").innerHTML = kpis.map(([l, m, base, lower, f]) => {
       const better = lower ? m < base : m > base, same = Math.abs(m - base) < 1e-9, mx = Math.max(m, base, 1e-9) * 1.05;

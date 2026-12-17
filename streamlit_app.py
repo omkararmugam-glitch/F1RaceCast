@@ -60,7 +60,7 @@ def load_app(version: str):
     for name in MODULES:
         mod = importlib.import_module(f"f1predict.{name}")
         mods[name] = importlib.reload(mod)
-    if not (mods["train"].PROD / "model.joblib").exists():
+    if mods["train"].champion_is_stale():
         with st.spinner("First start: downloading F1 data and training the model (about a minute)…"):
             mods["train"].run()
             mods["monitor"].run()
@@ -278,7 +278,7 @@ elif page == "Test a dataset":
         if r["has_actual"]:
             c, b = r["model"], r["baseline"]
             k = st.columns(5)
-            for col, (label, key, lower, fmt) in zip(k, [("Position error", "position_mae", True, "{:.2f}"), ("Rank correlation", "spearman", False, "{:.2f}"),
+            for col, (label, key, lower, fmt) in zip(k, [("Head-to-head accuracy (finishers)", "head_to_head_finishers_acc", False, "{:.0%}"), ("Position error", "position_mae", True, "{:.2f}"),
                                                         ("Top 10 correct", "top10_hit", False, "{:.0%}"), ("Podium correct", "podium_hit", False, "{:.0%}"),
                                                         ("Winner correct", "winner_hit", False, "{:.0%}")]):
                 col.metric(label, fmt.format(c[key]), delta=f"{fmt.format(c[key] - b[key])} vs grid-only ({fmt.format(b[key])})",
@@ -310,7 +310,7 @@ else:
     st.caption(f"Held-out test: {card['test_seasons'][0]}–{card['test_seasons'][1]}, {c['n_races']} races the model never trained on, "
                "compared with “everyone finishes where they start”.")
     k = st.columns(5)
-    for col, (label, key, lower, fmt) in zip(k, [("Position error", "position_mae", True, "{:.2f}"), ("Rank correlation", "spearman", False, "{:.2f}"),
+    for col, (label, key, lower, fmt) in zip(k, [("Head-to-head accuracy (finishers)", "head_to_head_finishers_acc", False, "{:.0%}"), ("Position error", "position_mae", True, "{:.2f}"),
                                                 ("Top 10 correct", "top10_hit", False, "{:.0%}"), ("Podium correct", "podium_hit", False, "{:.0%}"),
                                                 ("Winner correct", "winner_hit", False, "{:.0%}")]):
         delta = c[key] - b[key]

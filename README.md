@@ -85,15 +85,21 @@ Plain HTML/CSS/JS served by the API (no build step), dark and light themes, work
 
 ## Evaluation (latest run)
 
-Train 2014–2023, tune on 2024, test on **2025–2026 (47 races never seen in training)**:
+Train 2014–2023, tune on 2024, test on **2025–2026 (47 races never seen in training)**.
 
-| | Position error | Rank correlation | Top-10 correct | Podium correct | Winner correct |
-|---|---|---|---|---|---|
-| Grid-only baseline | 3.34 | 0.66 | 77% | 67% | 66% |
-| **Model** | **3.20** | **0.69** | **79%** | **68%** | **66%** |
+**Headline: 83% head-to-head accuracy among finishers.** Take any two drivers who both finish a race:
+the model correctly says which one finishes ahead 83% of the time (the starting grid alone: 81%).
 
-The starting grid is a very strong predictor in modern F1 (pole wins about two thirds of races), and most remaining
-error comes from retirements and incidents, which are close to random before the race.
+| | Head-to-head (finishers) | Head-to-head (all) | Position error | Points yes/no | Podium yes/no | Winner correct |
+|---|---|---|---|---|---|---|
+| Grid-only baseline | 81% | 77% | 3.34 | 78% | 91% | 66% |
+| **Model** | **83%** | **78%** | **3.21** | **79%** | 90% | 66% |
+
+Why not higher: about 14% of drivers retire, and crashes, safety cars and strategy are unknown before the
+start. The starting grid already explains most of the result; the model's gain over it (0.13 places per
+driver, 95% bootstrap interval 0.02–0.26) is small but real. Podium yes/no looks high only because 17 of 20
+drivers are "not on the podium"; it is not a good headline. Every number here is measured on races the
+model did not train on.
 
 ## MLOps
 
@@ -101,7 +107,7 @@ error comes from retirements and incidents, which are close to random before the
 |---|---|
 | Experiment tracking: parameters, metrics for each tuning trial (nested runs), reports, feature importance | MLflow (`mlflow.db`, `mlruns/`) |
 | Model registry: every promoted model is a new version of `f1-race-predictor`, alias `champion` | MLflow registry |
-| Evaluation gate: must beat the grid-only baseline, keep rank correlation ≥ 0.6, and not be worse than the current champion's recipe on the same split | `src/f1predict/train.py`, `config.GATE` |
+| Evaluation gate: must beat the grid-only baseline on position error and on head-to-head accuracy, keep rank correlation ≥ 0.6, and not be worse than the current champion's recipe on the same split | `src/f1predict/train.py`, `config.GATE` |
 | Served artifact + metadata + reference feature sample; previous champion archived | `models/production/`, `models/archive/` |
 | Drift monitoring: PSI per feature for the last 10 races vs. training data; live accuracy on races newer than the model | `src/f1predict/monitor.py` → `reports/monitoring.json` |
 | Prediction log: every served prediction with model run id | `reports/prediction_log.jsonl` |

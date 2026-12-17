@@ -12,6 +12,10 @@ from .train import current_champion
 
 class Predictor:
     def __init__(self):
+        from .train import champion_is_stale
+        if champion_is_stale():
+            from . import train
+            train.run()          # saved model is from older code: retrain so features match
         self.model, self.meta = current_champion()
         if self.model is None:
             raise RuntimeError("No production model found. Run `python -m f1predict.train` first.")
