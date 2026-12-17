@@ -12,13 +12,14 @@ from pathlib import Path
 
 import pandas as pd
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 import f1predict
 from f1predict import config
 from f1predict.service import Predictor, read_report
+from f1predict.upload import MAX_BYTES, UploadError
 
 log = logging.getLogger("f1api")
 app = FastAPI(title="F1 Race Predictor", version=f1predict.__version__)
@@ -111,6 +112,31 @@ def predict(body: CustomRace):
     res = predictor().predict_custom(body.circuitId, [e.model_dump() for e in body.entries])
     log_prediction("custom", body.model_dump(), res)
     return res
+
+
+@app.post("/api/evaluate")
+async def evaluate_dataset(request: Request):
+    """Score the model on an uploaded CSV (send the file as the raw request body).
+    With a finish column you get accuracy vs. the grid-only baseline; without it, predictions only."""
+    raw = await request.body()
+    if len(raw) > MAX_BYTES:
+        raise HTTPException(413, f"file is larger than {MAX_BYTES // 1_000_000} MB")
+    try:
+        res = predictor().evaluate_upload(raw)
+    except UploadError as exc:
+        raise HTTPException(422, str(exc))
+    PRED_LOG.parent.mkdir(parents=True, exist_ok=True)
+    with PRED_LOG.open("a") as fh:
+        fh.write(json.dumps({"ts": datetime.now(timezone.utc).isoformat(), "kind": "dataset", "model_run_id": predictor().meta["run_id"],
+                             "request": {"races": res["n_races"], "rows": res["n_rows"]},
+                             "top3": [], "position_mae": res.get("model", {}).get("position_mae")}) + "\n")
+    return res
+
+
+@app.get("/api/sample-dataset", response_class=PlainTextResponse)
+def sample_dataset():
+    return PlainTextResponse(predictor().sample_dataset(), media_type="text/csv",
+                             headers={"Content-Disposition": "attachment; filename=f1_sample_dataset.csv"})
 
 
 @app.get("/api/mlops/evaluation")

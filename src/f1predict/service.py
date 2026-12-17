@@ -6,7 +6,7 @@ from datetime import timedelta
 
 import pandas as pd
 
-from . import config, data, features, metrics
+from . import config, data, features, metrics, upload
 from .train import current_champion
 
 
@@ -89,6 +89,15 @@ class Predictor:
         f = f[f.raceId == -1]
         ranked = metrics.rank_within_race(f, self.model.predict(f))
         return {"circuit": self.name("circuits", circuit_id), "year": year, "round": rnd, "results": self._format(ranked)}
+
+    # ---------- uploaded datasets ----------
+    def evaluate_upload(self, raw: bytes) -> dict:
+        if not hasattr(self, "_resolver"):
+            self._resolver = upload.Resolver.build(self.d)
+        return upload.evaluate(raw, self.d, self._resolver, self.model)
+
+    def sample_dataset(self) -> str:
+        return upload.sample_csv(self.d)
 
     def model_card(self) -> dict:
         m = {k: self.meta[k] for k in ("run_id", "created_at", "params", "test_seasons", "candidate", "baseline",

@@ -89,7 +89,7 @@ card = p.model_card()
 
 with st.sidebar:
     st.markdown("## 🏁 F1 Race Predictor")
-    page = st.radio("View", ["Race predictions", "Grid builder", "Model & MLOps"], label_visibility="collapsed")
+    page = st.radio("View", ["Race predictions", "Grid builder", "Test a dataset", "Model & MLOps"], label_visibility="collapsed")
     st.caption(f"Model v{card.get('model_version', '?')} · data through {card['data']['latest_year']} round {card['data']['latest_round']}")
     st.caption("Predicts each driver's finishing position and points once the starting grid is known. "
                "Data: [F1DB](https://github.com/f1db/f1db).")
@@ -193,6 +193,78 @@ elif page == "Grid builder":
                          alt.Tooltip("expected_finish", title="Expected finish"), alt.Tooltip("predicted_points", title="Points")])
             st.altair_chart(chart.properties(height=24 * len(df)), width="stretch")
             st.caption(f"{res['circuit']} · treated as round {res['round']} of {res['year']}")
+
+# ------------------------------------------------------------------ dataset upload
+elif page == "Test a dataset":
+    from f1predict.upload import UploadError
+
+    st.title("Test the model on a dataset")
+    st.caption("Upload a CSV of races. With actual results you get accuracy against the grid-only baseline; without them you get predictions to download.")
+    left, right = st.columns([1, 1])
+    with left:
+        up = st.file_uploader("CSV file (one row per driver per race)", type=["csv", "txt"])
+        sample = p.sample_dataset()
+        c1, c2 = st.columns(2)
+        use_sample = c1.button("Try the sample dataset", width="stretch")
+        c2.download_button("Download sample CSV", sample, "f1_sample_dataset.csv", "text/csv", width="stretch")
+    with right:
+        st.markdown("""
+| Column | |
+|---|---|
+| `driver` **(required)** | name, F1DB id or code: *Max Verstappen*, *max-verstappen*, *VER* |
+| `grid` **(required)** | starting position |
+| `finish` | actual finishing position; DNF / Ret / R = did not finish. Needed for scoring |
+| `team` | team name, e.g. *Red Bull Racing* (else the driver's latest team) |
+| `race` | any label that groups rows into races |
+| `year`, `round`, `date` | place the race in time so only earlier history is used |
+| `circuit` | track or Grand Prix name, e.g. *Monza* |
+""")
+    if use_sample:
+        st.session_state.upload = ("f1_sample_dataset.csv", sample.encode())
+    if up is not None:
+        st.session_state.upload = (up.name, up.getvalue())
+    if "upload" in st.session_state:
+        name, raw = st.session_state.upload
+        try:
+            with st.spinner(f"Scoring {name}…"):
+                r = p.evaluate_upload(raw)
+        except UploadError as exc:
+            st.error(f"Could not use {name}: {exc}")
+            st.stop()
+        st.subheader(name)
+        st.caption(f"{r['n_races']} race(s) · {r['n_rows']} driver rows · "
+                   + ("has actual results, so it is scored" if r["has_actual"] else "no finish column, so predictions only"))
+        if r["races_in_model_training"]:
+            st.warning(f"{r['races_in_model_training']} of these races are in the data the live model was trained on, so its scores on them "
+                       "are optimistic. Races after the model's data cut-off are an honest test.")
+        for w in r["warnings"]:
+            st.info(w)
+        if r["has_actual"]:
+            c, b = r["model"], r["baseline"]
+            k = st.columns(5)
+            for col, (label, key, lower, fmt) in zip(k, [("Position error", "position_mae", True, "{:.2f}"), ("Rank correlation", "spearman", False, "{:.2f}"),
+                                                        ("Top 10 correct", "top10_hit", False, "{:.0%}"), ("Podium correct", "podium_hit", False, "{:.0%}"),
+                                                        ("Winner correct", "winner_hit", False, "{:.0%}")]):
+                col.metric(label, fmt.format(c[key]), delta=f"{fmt.format(c[key] - b[key])} vs grid-only ({fmt.format(b[key])})",
+                           delta_color="inverse" if lower else "normal")
+            pr = pd.DataFrame(r["per_race"])
+            pr["result"] = ["model better" if m < bm else "model worse" if m > bm else "tie" for m, bm in zip(pr.position_mae, pr.baseline_position_mae)]
+            chart = alt.Chart(pr).mark_bar().encode(
+                x=alt.X("race:N", sort=list(pr.race), title=None, axis=alt.Axis(labelAngle=-45)),
+                y=alt.Y("position_mae:Q", title="Avg places off per driver"),
+                color=alt.Color("result:N", scale=alt.Scale(domain=["model better", "model worse", "tie"], range=["#22c55e", "#e10600", "#8b93a3"]),
+                                legend=alt.Legend(orient="top", title=None)),
+                tooltip=["race", alt.Tooltip("position_mae", title="Model error", format=".2f"),
+                         alt.Tooltip("baseline_position_mae", title="Grid-only error", format=".2f")])
+            tick = alt.Chart(pr).mark_tick(color="#d0d4dc", thickness=2).encode(x=alt.X("race:N", sort=list(pr.race)), y="baseline_position_mae:Q")
+            st.markdown("##### Error on each race (tick = grid-only error)")
+            st.altair_chart((chart + tick).properties(height=280), width="stretch")
+        preds = pd.DataFrame(r["predictions"])
+        races = list(dict.fromkeys(preds.race))
+        pick = st.selectbox("Race", ["All races"] + races) if len(races) > 1 else races[0]
+        show = preds if pick == "All races" else preds[preds.race == pick]
+        st.dataframe(show.drop(columns=["driver_id", "team_id"]), hide_index=True, width="stretch")
+        st.download_button("Download predictions CSV", r["csv"], name.rsplit(".", 1)[0] + "_predictions.csv", "text/csv")
 
 # ------------------------------------------------------------------ MLOps
 else:

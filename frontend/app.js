@@ -32,6 +32,7 @@ function showTab(name) {
   history.replaceState(null, "", `#${name}`);
   if (name === "mlops") loadMlops();
   if (name === "grid") initGrid();
+  if (name === "data") initUpload();
 }
 $$(".tab").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
 
@@ -293,11 +294,11 @@ async function loadMlops() {
   $("#pred-total").textContent = `${plog.total} logged`;
   $("#pred-log").innerHTML = `<thead><tr><th>When</th><th>Type</th><th>Request</th><th>Predicted top 3</th></tr></thead><tbody>` +
     (plog.recent.length ? plog.recent.slice(0, 8).map((p) => `<tr><td>${new Date(p.ts).toLocaleTimeString(undefined, { timeStyle: "short" })}</td><td>${p.kind}</td>
-      <td class="muted">${p.kind === "race" ? `${p.request.year} R${p.request.round}` : esc(p.request.circuitId)}</td><td>${p.top3.map((x) => esc(x.split("-").filter((w) => w !== "jr").at(-1).replace(/^./, (c) => c.toUpperCase()))).join(", ")}</td></tr>`).join("")
+      <td class="muted">${p.kind === "race" ? `${p.request.year} R${p.request.round}` : p.kind === "dataset" ? `${p.request.races} races${p.position_mae != null ? ` · error ${p.position_mae.toFixed(2)}` : ""}` : esc(p.request.circuitId)}</td><td>${p.top3.map((x) => esc(x.split("-").filter((w) => w !== "jr").at(-1).replace(/^./, (c) => c.toUpperCase()))).join(", ")}</td></tr>`).join("")
       : `<tr><td colspan="4" class="muted">No predictions yet.</td></tr>`) + "</tbody>";
 }
 
-function drawRaceChart(rows, modelMae, baseMae) {
+function drawRaceChart(rows, modelMae, baseMae, target = "#race-chart") {
   const W = 1100, H = 250, L = 34, R = 10, T = 14, B = 26, n = rows.length;
   const hasBase = rows[0]?.baseline_position_mae != null;
   const max = Math.ceil(Math.max(...rows.map((r) => Math.max(r.position_mae, r.baseline_position_mae ?? 0))) + .5);
@@ -310,16 +311,91 @@ function drawRaceChart(rows, modelMae, baseMae) {
       <rect class="bar ${better ? "better" : worse ? "" : "same"}" x="${x0 + bw * .18}" y="${y(r.position_mae)}" width="${bw * .64}" height="${y(0) - y(r.position_mae)}" rx="2"/>
       ${hasBase ? `<line x1="${x0 + bw * .08}" x2="${x0 + bw * .92}" y1="${y(r.baseline_position_mae)}" y2="${y(r.baseline_position_mae)}" class="basemark"/>` : ""}</g>`;
   }).join("");
-  s += rows.map((r, i) => r.round === 1 ? `<text x="${L + i * bw}" y="${H - 8}" style="font-weight:700">${r.year}</text>` : "").join("");
-  $("#race-chart").innerHTML = `<div class="chart-legend"><span><i class="sw" style="background:var(--ok)"></i>model beat grid-only</span>
+  const custom = rows.some((r) => r.race);
+  s += rows.map((r, i) => (custom ? n <= 12 || i % Math.ceil(n / 12) === 0 : r.round === 1)
+    ? `<text x="${L + i * bw + (custom ? bw / 2 : 0)}" y="${H - 8}" text-anchor="${custom ? "middle" : "start"}" style="font-weight:700">${esc(custom ? String(r.race).slice(0, 18) : r.year)}</text>` : "").join("");
+  $(target).innerHTML = `<div class="chart-legend"><span><i class="sw" style="background:var(--ok)"></i>model beat grid-only</span>
     <span><i class="sw" style="background:var(--red)"></i>model worse</span><span><i class="sw" style="background:var(--muted)"></i>tie</span>
     <span><i class="tick"></i>grid-only error</span><span>Averages: model ${modelMae.toFixed(2)} · grid-only ${baseMae.toFixed(2)}</span></div>
     <svg viewBox="0 0 ${W} ${H}">${s}</svg>`;
-  $$("#race-chart g.hit").forEach((el) => {
+  $$(`${target} g.hit`).forEach((el) => {
     el.onmousemove = (e) => { const r = rows[+el.dataset.i];
-      showTip(e, `<b>${r.year} round ${r.round}</b><br>Model error ${r.position_mae.toFixed(2)} places${hasBase ? `<br>Grid-only error ${r.baseline_position_mae.toFixed(2)}` : ""}<br>Top 10 ${Math.round(r.top10_hit * 10)}/10 · podium ${Math.round(r.podium_hit * 3)}/3 · winner ${r.winner_hit ? "✓" : "✗"}`); };
+      showTip(e, `<b>${esc(r.race || `${r.year} round ${r.round}`)}</b><br>Model error ${r.position_mae.toFixed(2)} places${hasBase ? `<br>Grid-only error ${r.baseline_position_mae.toFixed(2)}` : ""}<br>Top 10 ${Math.round(r.top10_hit * 10)}/10 · podium ${Math.round(r.podium_hit * 3)}/3 · winner ${r.winner_hit ? "✓" : "✗"}`); };
     el.onmouseleave = hideTip;
   });
+}
+
+/* =====================================================================
+   DATASET UPLOAD
+   ===================================================================== */
+let uploadReady = false, lastUpload = null;
+function initUpload() {
+  if (uploadReady) return; uploadReady = true;
+  const drop = $("#drop"), input = $("#file");
+  drop.onclick = () => input.click();
+  input.onchange = () => input.files[0] && runUpload(input.files[0]);
+  ["dragenter", "dragover"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add("over"); }));
+  ["dragleave", "drop"].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.remove("over"); }));
+  drop.addEventListener("drop", (e) => e.dataTransfer.files[0] && runUpload(e.dataTransfer.files[0]));
+  $("#try-sample").onclick = async (e) => {
+    e.stopPropagation();
+    const text = await (await fetch("/api/sample-dataset")).text();
+    runUpload(new File([text], "f1_sample_dataset.csv", { type: "text/csv" }));
+  };
+}
+async function runUpload(file) {
+  $("#drop-title").textContent = `Scoring ${file.name}…`; $("#drop").classList.add("busy");
+  try {
+    const res = await api("/evaluate", { method: "POST", headers: { "Content-Type": "text/csv" }, body: await file.text() });
+    lastUpload = res; renderUpload(res, file.name);
+  } catch (e) { toast(e.message); $("#upload-out").classList.add("hidden"); }
+  finally { $("#drop-title").textContent = "Drop a CSV here, or click to choose a file"; $("#drop").classList.remove("busy"); }
+}
+function renderUpload(r, name) {
+  $("#upload-out").classList.remove("hidden");
+  $("#up-title").textContent = name;
+  $("#up-meta").innerHTML = `<span>${r.n_races} race${r.n_races > 1 ? "s" : ""}</span><span>${r.n_rows} driver rows</span><span>${r.has_actual ? "has actual results, so it is scored" : "no finish column, so predictions only"}</span>`;
+  const notes = [...r.warnings];
+  if (r.races_in_model_training) notes.unshift(`${r.races_in_model_training} of these races are in the data the live model was trained on, so its scores on them are optimistic. Races after the model's data cut-off are an honest test.`);
+  $("#up-warn").innerHTML = notes.map((w) => `<li>${esc(w)}</li>`).join("");
+  $("#up-warn").classList.toggle("hidden", !notes.length);
+
+  const scored = r.has_actual;
+  $("#up-scores").classList.toggle("hidden", !scored);
+  if (scored) {
+    const c = r.model, b = r.baseline;
+    const kpis = [["Position error", c.position_mae, b.position_mae, true, (v) => v.toFixed(2)], ["Rank correlation", c.spearman, b.spearman, false, (v) => v.toFixed(2)],
+      ["Top 10 correct", c.top10_hit, b.top10_hit, false, pct], ["Podium correct", c.podium_hit, b.podium_hit, false, pct], ["Winner correct", c.winner_hit, b.winner_hit, false, pct]];
+    $("#up-kpis").innerHTML = kpis.map(([l, m, base, lower, f]) => {
+      const better = lower ? m < base : m > base, same = Math.abs(m - base) < 1e-9, mx = Math.max(m, base, 1e-9) * 1.05;
+      return `<div class="kpi"><div class="l">${l}</div><div class="v">${f(m)}</div>
+        <div class="cmp"><span>Model</span><span class="bar"><i style="width:${m / mx * 100}%;background:var(--red)"></i></span><span>${f(m)}</span></div>
+        <div class="cmp"><span>Grid only</span><span class="bar"><i style="width:${base / mx * 100}%;background:var(--muted)"></i></span><span>${f(base)}</span></div>
+        <div class="delta" style="color:${same ? "var(--muted)" : better ? "var(--ok)" : "var(--bad)"}">${same ? "same as baseline" : better ? "better than baseline" : "worse than baseline"}</div></div>`;
+    }).join("");
+    drawRaceChart(r.per_race, c.position_mae, b.position_mae, "#up-chart");
+  }
+  const races = [...new Set(r.predictions.map((p) => p.race))];
+  $("#up-race").innerHTML = `<option value="">All races</option>` + races.map((x) => `<option>${esc(x)}</option>`).join("");
+  $("#up-race").onchange = () => renderUploadTable(r);
+  if (races.length === 1) $("#up-race").value = races[0];
+  renderUploadTable(r);
+  $("#up-download").onclick = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([r.csv], { type: "text/csv" })); a.download = name.replace(/\.csv$/i, "") + "_predictions.csv"; a.click();
+  };
+  $("#upload-out").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+function renderUploadTable(r) {
+  const sel = $("#up-race").value, rows = r.predictions.filter((p) => !sel || p.race === sel), act = r.has_actual;
+  $("#up-table").innerHTML = `<thead><tr>${sel ? "" : "<th>Race</th>"}<th class="num">Pred</th><th>Driver</th><th class="num">Grid</th><th>vs grid</th><th class="num">Pred pts</th>
+      ${act ? `<th class="num">Actual</th><th>Miss</th><th class="num">Actual pts</th>` : ""}</tr></thead><tbody>` +
+    rows.slice(0, 400).map((p) => { const err = act ? p.actual_position - p.predicted_position : 0;
+      return `<tr>${sel ? "" : `<td class="muted">${esc(p.race)}</td>`}<td class="num"><span class="pos ${p.predicted_position <= 3 ? "top" : ""}">${p.predicted_position}</span></td>
+        <td><div class="drv"><span class="teambar" style="background:${teamColor(p.team_id)}"></span><span>${esc(p.driver)}</span></div></td>
+        <td class="num">${p.grid}</td><td>${chip(p.grid - p.predicted_position)}</td><td class="num pts">${p.predicted_points || "<span class='muted'>0</span>"}</td>
+        ${act ? `<td class="num"><span class="pos">${p.actual_position}</span></td><td>${p.dnf ? '<span class="chip dnf">DNF</span>' : err === 0 ? '<span class="chip up">exact</span>' : `<span class="muted small">${err > 0 ? "+" : ""}${err}</span>`}</td>
+        <td class="num pts">${p.actual_points || "<span class='muted'>0</span>"}</td>` : ""}</tr>`; }).join("") + "</tbody>";
 }
 
 /* =====================================================================
@@ -334,5 +410,5 @@ function drawRaceChart(rows, modelMae, baseMae) {
   } catch (e) { st.classList.add("down"); $(".txt", st).textContent = "Model offline"; toast(e.message); return; }
   await loadSeasons();
   const want = location.hash.slice(1);
-  if (["grid", "mlops"].includes(want)) showTab(want);
+  if (["grid", "mlops", "data"].includes(want)) showTab(want);
 })();

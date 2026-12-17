@@ -31,6 +31,29 @@ make test
 With Docker: `docker compose up --build` (the image trains a model on build if none exists),
 then open http://localhost:8000 and http://localhost:5000.
 
+## Test the model on your own dataset
+
+Both apps have a **Test a dataset** page (API: `POST /api/evaluate` with the CSV as the request body).
+Upload one row per driver per race; column names are matched loosely:
+
+| Column | |
+|---|---|
+| `driver` (required) | name, F1DB id or code: *Max Verstappen*, *max-verstappen*, *VER* |
+| `grid` (required) | starting position |
+| `finish` | actual finishing position; DNF / Ret / R = did not finish. Needed for scoring |
+| `team` | team name, e.g. *Red Bull Racing* (else the driver's latest team) |
+| `race` | any label that groups rows into races |
+| `year`, `round`, `date` | place the race in time so only earlier history is used |
+| `circuit` | track or Grand Prix name, e.g. *Monza* |
+
+With a `finish` column you get the model's scores against the grid-only baseline, overall and per race.
+Without it you get predictions only. Either way you can download the predictions as CSV.
+Each uploaded race is predicted using only history from before it (a re-uploaded past race cannot see
+its own result). The app warns when uploaded races are part of the live model's training data,
+since scores on those are optimistic. `GET /api/sample-dataset` returns a ready-made example.
+
+![Test a dataset](docs/screenshot-upload.png)
+
 ## Streamlit app
 
 `streamlit run streamlit_app.py` opens a Streamlit version of the same three views (it uses the
@@ -94,6 +117,8 @@ error comes from retirements and incidents, which are close to random before the
 | GET | `/api/races/{year}/{round}/prediction` | predicted vs actual order for a past race |
 | GET | `/api/entry-list` | latest drivers, teams, circuits |
 | POST | `/api/predict` | custom grid: `{"circuitId": "monza", "entries": [{"driverId", "constructorId", "grid"}]}` |
+| POST | `/api/evaluate` | score the model on an uploaded CSV (raw body) |
+| GET | `/api/sample-dataset` | example CSV in the upload format |
 | GET | `/api/model` | model card: params, test metrics, gate, feature importance |
 | GET | `/api/mlops/evaluation`, `/monitoring`, `/runs`, `/test-races`, `/prediction-log` | MLOps reports |
 

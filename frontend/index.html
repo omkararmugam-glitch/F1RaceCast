@@ -16,6 +16,7 @@
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="race" role="tab">Race</button>
     <button class="tab" data-tab="grid" role="tab">Grid builder</button>
+    <button class="tab" data-tab="data" role="tab">Test a dataset</button>
     <button class="tab" data-tab="mlops" role="tab">Model &amp; MLOps</button>
   </nav>
   <div class="topbar-right">
@@ -87,6 +88,60 @@
         <div class="card-head"><h3>Predicted race</h3><span id="sim-state" class="hint"></span></div>
         <div id="sim-podium" class="podiums single"></div>
         <div id="sim-result" class="sim-result"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ DATASET UPLOAD ============ -->
+  <section id="tab-data" class="panel">
+    <div class="hero slim">
+      <div class="hero-main">
+        <div class="eyebrow">Bring your own data</div>
+        <h1>Test the model on a dataset</h1>
+        <div class="hero-meta">Upload a CSV of races. If it includes the actual results, you get the model's accuracy against the grid-only baseline. Without results, you get predictions to download.</div>
+      </div>
+    </div>
+    <div class="grid-2 upload-grid">
+      <div class="card">
+        <div id="drop" class="drop" tabindex="0">
+          <div class="drop-icon">⬆</div>
+          <div id="drop-title" class="drop-title">Drop a CSV here, or click to choose a file</div>
+          <div class="muted small">Up to 5 MB · one row per driver per race</div>
+          <div class="btn-row" style="justify-content:center;margin-top:.8rem">
+            <button id="try-sample" class="ghost">Try the sample dataset</button>
+            <a class="ghost linkbtn" href="/api/sample-dataset" onclick="event.stopPropagation()">Download sample CSV</a>
+          </div>
+          <input id="file" type="file" accept=".csv,text/csv,.txt" hidden>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>File format</h3><span class="hint">column names are matched loosely</span></div>
+        <table class="plain fmt">
+          <tr><td><code>driver</code> <span class="req">required</span></td><td>Name, F1DB id or code: <i>Max Verstappen</i>, <i>max-verstappen</i>, <i>VER</i></td></tr>
+          <tr><td><code>grid</code> <span class="req">required</span></td><td>Starting position</td></tr>
+          <tr><td><code>finish</code></td><td>Actual finishing position. DNF / Ret / R = did not finish. Needed for scoring.</td></tr>
+          <tr><td><code>team</code></td><td>Team name, e.g. <i>Red Bull Racing</i>. If missing, the driver's latest team is used.</td></tr>
+          <tr><td><code>race</code></td><td>Any label that groups rows into races</td></tr>
+          <tr><td><code>year</code>, <code>round</code>, <code>date</code></td><td>Places the race in time, so only earlier history is used</td></tr>
+          <tr><td><code>circuit</code></td><td>Track or Grand Prix name, e.g. <i>Monza</i>, <i>Italian Grand Prix</i></td></tr>
+        </table>
+      </div>
+    </div>
+
+    <div id="upload-out" class="hidden">
+      <div class="hero slim">
+        <div class="hero-main"><div class="eyebrow">Results</div><h1 id="up-title"></h1><div class="hero-meta" id="up-meta"></div></div>
+      </div>
+      <ul id="up-warn" class="note warnlist hidden"></ul>
+      <div id="up-scores">
+        <div id="up-kpis" class="kpi-grid"></div>
+        <div class="card"><div class="card-head"><h3>Error on each race</h3><span class="hint">Average places off per driver · lower is better</span></div><div id="up-chart" class="chart"></div></div>
+      </div>
+      <div class="card flush">
+        <div class="card-head pad"><h3>Predictions</h3>
+          <div class="btn-row"><select id="up-race" class="ghost-select"></select><button id="up-download" class="ghost">Download predictions CSV</button></div>
+        </div>
+        <div class="table-wrap"><table id="up-table" class="results"></table></div>
       </div>
     </div>
   </section>

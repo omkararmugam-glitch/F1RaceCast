@@ -137,8 +137,8 @@ tr:last-child td { border-bottom:0; }
 .builder { display:grid; grid-template-columns: 1fr 1fr; gap:1rem; align-items:start; }
 .sticky { position:sticky; top:72px; }
 .btn-row { display:flex; gap:.35rem; }
-button.ghost { border:1px solid var(--line); background:var(--card2); border-radius:8px; padding:.35rem .7rem; cursor:pointer; font-size:.8rem; font-weight:600; }
-button.ghost:hover { border-color:var(--muted); }
+button.ghost, a.ghost { border:1px solid var(--line); background:var(--card2); border-radius:8px; padding:.35rem .7rem; cursor:pointer; font-size:.8rem; font-weight:600; }
+button.ghost:hover, a.ghost:hover { border-color:var(--muted); }
 .field { display:flex; align-items:center; gap:.6rem; color:var(--muted); font-size:.85rem; margin-bottom:.8rem; }
 .field select { flex:1; color:var(--text); }
 .grid-list { list-style:none; margin:0; padding:0; display:grid; grid-template-columns:1fr 1fr; column-gap:.6rem; }
@@ -227,3 +227,18 @@ table.plain td, table.plain th { font-size:.8rem; }
   .podiums { grid-template-columns:1fr; }
   .sim-row { grid-template-columns: 26px 110px 1fr 44px 28px; }
 }
+
+/* ---------- dataset upload ---------- */
+.upload-grid { grid-template-columns: 1fr 1.2fr; }
+.drop { border:2px dashed var(--line); border-radius:12px; padding:2.2rem 1rem; text-align:center; cursor:pointer; transition:.15s; height:100%;
+  display:flex; flex-direction:column; justify-content:center; align-items:center; gap:.3rem; }
+.drop:hover, .drop.over { border-color:var(--red); background:color-mix(in srgb, var(--red) 7%, transparent); }
+.drop.busy { opacity:.6; pointer-events:none; }
+.drop-icon { width:52px; height:52px; border-radius:50%; display:grid; place-items:center; font-size:1.4rem; color:#fff; background:var(--red); margin-bottom:.4rem; }
+.drop-title { font-weight:700; font-size:1rem; }
+a.linkbtn { color:inherit; text-decoration:none; display:inline-block; }
+.fmt td { white-space:normal; vertical-align:top; } .fmt td:first-child { white-space:nowrap; }
+.fmt code { background:var(--bg2); padding:.1rem .35rem; border-radius:5px; font-size:.8rem; }
+.req { font-size:.65rem; font-weight:800; color:var(--red); text-transform:uppercase; margin-left:.2rem; }
+.warnlist { list-style:none; } .warnlist li { padding:.15rem 0; } .warnlist li::before { content:"⚠ "; }
+.ghost-select { background:var(--card2); border:1px solid var(--line); border-radius:8px; padding:.35rem .5rem; font-size:.8rem; max-width:220px; }
