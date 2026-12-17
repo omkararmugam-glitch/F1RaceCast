@@ -5,6 +5,8 @@
 Uses the same f1predict package as the FastAPI app. If no trained model exists yet
 (e.g. a fresh Streamlit Community Cloud deploy) it downloads the data and trains one first.
 """
+import hashlib
+import importlib
 import json
 import random
 import sys
@@ -17,9 +19,11 @@ import altair as alt  # noqa: E402
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
-from f1predict import config  # noqa: E402
-from f1predict.service import Predictor, read_report  # noqa: E402
-from f1predict.train import PROD  # noqa: E402
+import f1predict  # noqa: E402
+
+PKG = ROOT / "src" / "f1predict"
+# Reload order: each module after the modules it imports.
+MODULES = ["config", "data", "features", "metrics", "model", "train", "monitor", "upload", "service"]
 
 st.set_page_config(page_title="F1 Race Predictor", page_icon="🏁", layout="wide")
 
@@ -40,14 +44,29 @@ div[data-testid="stMetricValue"] {font-weight: 800;}
 </style>""", unsafe_allow_html=True)
 
 
+def code_version() -> str:
+    """Hash of the f1predict source. A new deploy changes it, which rebuilds the cached predictor."""
+    h = hashlib.sha256()
+    for f in sorted(PKG.glob("*.py")):
+        h.update(f.read_bytes())
+    return h.hexdigest()[:12]
+
+
 @st.cache_resource(show_spinner=False)
-def load_predictor() -> Predictor:
-    if not (PROD / "model.joblib").exists():
-        from f1predict import monitor, train
+def load_app(version: str):
+    """Load the package fresh for this code version. Streamlit Cloud keeps the Python process alive
+    across git pushes, so without the reload it would keep serving old modules and objects."""
+    mods = {}
+    for name in MODULES:
+        mod = importlib.import_module(f"f1predict.{name}")
+        mods[name] = importlib.reload(mod)
+    if not (mods["train"].PROD / "model.joblib").exists():
         with st.spinner("First start: downloading F1 data and training the model (about a minute)…"):
-            train.run()
-            monitor.run()
-    return Predictor()
+            mods["train"].run()
+            mods["monitor"].run()
+    predictor = mods["service"].Predictor()
+    resolver = mods["upload"].Resolver.build(predictor.d)
+    return mods, predictor, resolver
 
 
 def podium_html(title, rows, key):
@@ -84,7 +103,8 @@ def arrow(d):
     return "–" if d == 0 else (f"▲ {d}" if d > 0 else f"▼ {-d}")
 
 
-p = load_predictor()
+mods, p, resolver = load_app(code_version())
+config, upload, read_report = mods["config"], mods["upload"], mods["service"].read_report
 card = p.model_card()
 
 with st.sidebar:
@@ -196,14 +216,14 @@ elif page == "Grid builder":
 
 # ------------------------------------------------------------------ dataset upload
 elif page == "Test a dataset":
-    from f1predict.upload import UploadError
+    UploadError = upload.UploadError
 
     st.title("Test the model on a dataset")
     st.caption("Upload a CSV of races. With actual results you get accuracy against the grid-only baseline; without them you get predictions to download.")
     left, right = st.columns([1, 1])
     with left:
         up = st.file_uploader("CSV file (one row per driver per race)", type=["csv", "txt"])
-        sample = p.sample_dataset()
+        sample = upload.sample_csv(p.d)
         c1, c2 = st.columns(2)
         use_sample = c1.button("Try the sample dataset", width="stretch")
         c2.download_button("Download sample CSV", sample, "f1_sample_dataset.csv", "text/csv", width="stretch")
@@ -227,7 +247,7 @@ elif page == "Test a dataset":
         name, raw = st.session_state.upload
         try:
             with st.spinner(f"Scoring {name}…"):
-                r = p.evaluate_upload(raw)
+                r = upload.evaluate(raw, p.d, resolver, p.model)
         except UploadError as exc:
             st.error(f"Could not use {name}: {exc}")
             st.stop()
