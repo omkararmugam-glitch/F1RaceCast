@@ -6,7 +6,7 @@ from datetime import timedelta
 
 import pandas as pd
 
-from . import config, data, features, metrics, upload
+from . import config, data, explain, features, metrics, simulate, upload
 from .train import current_champion
 
 
@@ -49,13 +49,14 @@ class Predictor:
     # ---------- predictions ----------
     def _format(self, f: pd.DataFrame) -> list[dict]:
         out = []
+        f = f.assign(why=explain.factors(self.model, f))
         for x in f.sort_values("pred_pos").itertuples():
             row = {"driverId": x.driverId, "driver": self.name("drivers", x.driverId),
                    "code": self.d.names["abbr"].get(x.driverId) or x.driverId[:3].upper(),
                    "constructorId": x.constructorId,
                    "team": self.name("constructors", x.constructorId), "grid": int(x.grid),
                    "predicted_position": int(x.pred_pos), "predicted_points": int(x.pred_pts),
-                   "expected_finish": round(float(x.score), 2)}
+                   "expected_finish": round(float(x.score), 2), "factors": x.why}
             if pd.notna(x.finish):
                 row.update(actual_position=int(x.finish), actual_points=int(x.pts), dnf=bool(x.dnf))
             out.append(row)
@@ -102,6 +103,9 @@ class Predictor:
 
     def sample_dataset(self) -> str:
         return upload.sample_csv(self.d)
+
+    def simulate(self, year: int, after_round: int, n_sims: int = 2000) -> dict:
+        return simulate.season(self.model, self.d, year, after_round, n_sims)
 
     def model_card(self) -> dict:
         m = {k: self.meta[k] for k in ("run_id", "created_at", "params", "test_seasons", "candidate", "baseline",

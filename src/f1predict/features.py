@@ -47,7 +47,7 @@ def build(history: pd.DataFrame, standings: pd.DataFrame, prior_starts: pd.Serie
     df = df.sort_values("date")
     df["drv_circuit"] = df.groupby(["driverId", "circuitId"]).finish.transform(lambda s: s.shift(1).expanding().mean())
 
-    st = standings.rename(columns={"positionNumber": "champ_pos"})
+    st = standings[["year", "round", "driverId", "positionNumber"]].rename(columns={"positionNumber": "champ_pos"})
     df = df.merge(st.assign(round=st["round"] + 1), on=["year", "round", "driverId"], how="left")
     last_round = st.groupby("year")["round"].transform("max") == st["round"]
     final = st.loc[last_round, ["year", "driverId", "champ_pos"]].rename(columns={"champ_pos": "prev_pos"})
@@ -65,6 +65,11 @@ def build(history: pd.DataFrame, standings: pd.DataFrame, prior_starts: pd.Serie
     df["quali_gap"] = (df.quali_ms / best - 1).clip(upper=0.1) * 100
     tm = df.groupby(["raceId", "constructorId"]).quali_ms
     df["teammate_quali_gap"] = np.where(tm.transform("size") == 2, (df.quali_ms / tm.transform("min") - 1).clip(upper=0.05) * 100, np.nan)
+    # practice pace: best practice lap, % slower than the fastest car in practice
+    df["fp_gap"] = (df.fp_ms / df.groupby("raceId").fp_ms.transform("min") - 1).clip(upper=0.1) * 100
+    tf = df.groupby(["raceId", "constructorId"]).fp_ms
+    df["teammate_fp_gap"] = np.where(tf.transform("size") == 2, (df.fp_ms / tf.transform("min") - 1).clip(upper=0.05) * 100, np.nan)
+    df["fp_vs_quali"] = df.fp_gap - df.quali_gap        # positive = qualified better than practice suggested
     # grid penalty: started further back than qualified (positive = penalty)
     df["grid_penalty"] = df.grid - df.quali_pos
     df = df.fillna(FILL)

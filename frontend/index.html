@@ -16,6 +16,7 @@
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="race" role="tab">Race</button>
     <button class="tab" data-tab="grid" role="tab">Grid builder</button>
+    <button class="tab" data-tab="sim" role="tab">Season simulator</button>
     <button class="tab" data-tab="data" role="tab">Test a dataset</button>
     <button class="tab" data-tab="mlops" role="tab">Model &amp; MLOps</button>
   </nav>
@@ -90,6 +91,25 @@
         <div id="sim-result" class="sim-result"></div>
       </div>
     </div>
+  </section>
+
+  <!-- ============ SEASON SIMULATOR ============ -->
+  <section id="tab-sim" class="panel">
+    <div class="card sim-controls">
+      <label class="field">Season <select id="sim-season"></select></label>
+      <label class="field grow">Start from <input id="sim-round" type="range" min="1" max="24" value="12"><span id="sim-round-label" class="muted small"></span></label>
+      <label class="field">Simulations <select id="sim-n"><option>1000</option><option selected>2000</option><option>5000</option></select></label>
+      <button id="sim-run" class="primary">Run simulation</button>
+    </div>
+    <div class="hero slim" id="sim-head"><div class="hero-main"><h1>Season simulator</h1></div></div>
+    <div class="grid-2">
+      <div class="card"><div class="card-head"><h3>Championship odds</h3><span class="hint">share of simulated seasons won</span></div><div id="sim-odds" class="odds"></div>
+        <div id="sim-actual" style="margin-top:1.2rem"></div></div>
+      <div class="card"><div class="card-head"><h3>How it works</h3></div>
+        <p class="small">Starts from the real standings after the chosen round and replays the rest of the calendar thousands of times. In each race every driver gets the model's expected finish, plus race-day randomness and a chance of retiring based on driver and team reliability. Each simulated season also gets its own form swings for drivers and teams, because cars get faster or slower during a year.</p>
+        <p class="small muted">Only data up to the chosen round is used, so for past seasons you see what the model would have said at the time. Race points only; sprints and bonus points are not simulated.</p></div>
+    </div>
+    <div class="card flush"><div class="card-head pad"><h3>Projected standings</h3></div><div class="table-wrap"><table id="sim-table" class="results"></table></div></div>
   </section>
 
   <!-- ============ DATASET UPLOAD ============ -->

@@ -31,6 +31,25 @@ make test
 With Docker: `docker compose up --build` (the image trains a model on build if none exists),
 then open http://localhost:8000 and http://localhost:5000.
 
+## Season simulator
+
+Pick a season and a round: the simulator takes the real standings after that round and plays the rest of
+the calendar thousands of times (model's expected finish + race-day randomness + retirement risk from
+driver and team reliability + season-long form swings for drivers and teams). It reports title odds,
+top-3 odds, expected points with a 10th–90th percentile range, and expected wins. Only data up to the
+chosen round is used, so for past seasons you see what the model would have said at the time.
+Back-tested on every season since 2014 (from one third, half and two thirds of the way through), the
+simulator's favourite became champion 72% of the time. API: `GET /api/simulate?year=2025&after_round=12&n=2000`.
+
+![Season simulator](docs/screenshot-simulator.png)
+
+## Why explanations
+
+Every prediction comes with its main factors: for each feature, how many places the driver's predicted
+finish would change if that one value were typical for the race (the race median). Shown as ▲/▼ chips in
+the web app and as a bar chart per driver in Streamlit. Grid slot itself is the starting point, so it is
+not listed as a reason.
+
 ## Test the model on your own dataset
 
 Both apps have a **Test a dataset** page (API: `POST /api/evaluate` with the CSV as the request body).
@@ -78,7 +97,7 @@ Plain HTML/CSS/JS served by the API (no build step), dark and light themes, work
 * **Data:** [F1DB](https://github.com/f1db/f1db), an open dataset of every F1 race, refreshed after each Grand Prix. Hybrid era only (2014+).
 * **Target:** positions gained or lost versus the starting grid. Predicted finish = grid + predicted change.
   The drivers in a race are then ranked by predicted finish, and points follow from that order (25-18-15-12-10-8-6-4-2-1; sprints and bonus points are not included).
-* **Features** (all from races strictly before the one predicted): grid, driver's last-5 average finish and points,
+* **Features** (from earlier races, plus this weekend's practice and qualifying times): practice pace (best lap gap to the fastest car, gap to team-mate), qualifying gap to pole and team-mate, grid penalty, grid, driver's last-5 average finish and points,
   driver's last-10 retirement rate, team's last-5 form, driver's history at this circuit, championship position,
   experience, gap to team-mate on the grid, round, street circuit.
 * **Algorithm:** scikit-learn `HistGradientBoostingRegressor` (absolute-error loss), tuned on the validation season.
@@ -125,6 +144,7 @@ model did not train on.
 | POST | `/api/predict` | custom grid: `{"circuitId": "monza", "entries": [{"driverId", "constructorId", "grid"}]}` |
 | POST | `/api/evaluate` | score the model on an uploaded CSV (raw body) |
 | GET | `/api/sample-dataset` | example CSV in the upload format |
+| GET | `/api/simulate?year=&after_round=&n=` | championship odds from any point in a season |
 | GET | `/api/model` | model card: params, test metrics, gate, feature importance |
 | GET | `/api/mlops/evaluation`, `/monitoring`, `/runs`, `/test-races`, `/prediction-log` | MLOps reports |
 

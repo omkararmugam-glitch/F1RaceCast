@@ -60,9 +60,13 @@ def load() -> F1Data:
     q = _read("races-qualifying-results")
     q["quali_ms"] = q[["q1Millis", "q2Millis", "q3Millis", "timeMillis"]].min(axis=1)
     df = df.merge(q.groupby(["raceId", "driverId"], as_index=False).quali_ms.min(), on=["raceId", "driverId"], how="left")
+    # best lap across free-practice sessions (known before the race)
+    fp = pd.concat([_read(f"races-free-practice-{n}-results")[["raceId", "driverId", "timeMillis"]] for n in (1, 2, 3)])
+    df = df.merge(fp.groupby(["raceId", "driverId"], as_index=False).timeMillis.min().rename(columns={"timeMillis": "fp_ms"}),
+                  on=["raceId", "driverId"], how="left")
     df = clean(df)
 
-    standings = _read("races-driver-standings")[["year", "round", "driverId", "positionNumber"]]
+    standings = _read("races-driver-standings")[["year", "round", "driverId", "positionNumber", "points"]]
     prior = results[(results.year < config.START_YEAR) & ~results.positionText.isin(NON_STARTERS)].groupby("driverId").size()
     drivers = _read("drivers").set_index("id")
     names = {
@@ -85,8 +89,9 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
     key = pd.to_numeric(df.gridPositionNumber, errors="coerce").fillna(1000) + (qual.fillna(99) / 1000 if qual is not None else 0)
     df["grid"] = key.groupby(df.raceId).rank(method="first").astype(float)
     df["quali_pos"] = qual.groupby(df.raceId).rank(method="first") if qual is not None else float("nan")
-    if "quali_ms" not in df:
-        df["quali_ms"] = float("nan")
+    for col in ("quali_ms", "fp_ms"):
+        if col not in df:
+            df[col] = float("nan")
     if "positionDisplayOrder" in df:
         df["finish"] = df.groupby("raceId").positionDisplayOrder.rank(method="first")
         df["dnf"] = df.positionNumber.isna().astype(float)

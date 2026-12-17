@@ -244,3 +244,20 @@ a.linkbtn { color:inherit; text-decoration:none; display:inline-block; }
 .ghost-select { background:var(--card2); border:1px solid var(--line); border-radius:8px; padding:.35rem .5rem; font-size:.8rem; max-width:220px; }
 .acc td { white-space:normal; } .acc td:first-child { width:55%; }
 .kpi-grid .kpi:first-child { border-color:color-mix(in srgb, var(--red) 60%, var(--line)); background:linear-gradient(160deg, color-mix(in srgb, var(--red) 12%, var(--card)), var(--card) 70%); }
+
+/* ---------- why chips ---------- */
+.why { display:inline-block; font-size:.72rem; font-weight:600; padding:.1rem .4rem; border-radius:6px; margin-right:.25rem; white-space:nowrap; }
+.why.up { color:var(--ok); background:color-mix(in srgb, var(--ok) 12%, transparent); }
+.why.down { color:var(--bad); background:color-mix(in srgb, var(--bad) 12%, transparent); }
+/* ---------- simulator ---------- */
+.sim-controls { display:flex; gap:1rem; align-items:center; flex-wrap:wrap; }
+.sim-controls .field { margin:0; } .sim-controls .grow { flex:1; min-width:260px; }
+.sim-controls input[type=range] { flex:1; accent-color:var(--red); }
+button.primary { background:var(--red); color:#fff; border:0; border-radius:9px; padding:.55rem 1.1rem; font-weight:700; cursor:pointer; }
+button.primary:disabled { opacity:.6; }
+.odds-row { display:grid; grid-template-columns:200px 1fr 56px; gap:.7rem; align-items:center; padding:.35rem 0; }
+.odds-row .track { height:14px; background:var(--bg2); border-radius:7px; overflow:hidden; }
+.odds-row .fill { height:100%; border-radius:7px; transition:width .5s; }
+.range { position:relative; height:8px; background:var(--bg2); border-radius:4px; width:260px; display:inline-block; vertical-align:middle; margin-right:.5rem; }
+.range .rbar { position:absolute; top:0; bottom:0; border-radius:4px; opacity:.7; }
+.range .rmid { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--text); }

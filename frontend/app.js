@@ -33,6 +33,7 @@ function showTab(name) {
   if (name === "mlops") loadMlops();
   if (name === "grid") initGrid();
   if (name === "data") initUpload();
+  if (name === "sim") initSim();
 }
 $$(".tab").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
 
@@ -138,6 +139,13 @@ function focusDriver(id) {
   $$("#race-table tbody tr").forEach((tr) => tr.classList.toggle("on", tr.dataset.d === id));
 }
 
+function whyChips(fs, k = 2) {
+  if (!fs || !fs.length) return `<span class="muted small">close to the grid</span>`;
+  return fs.slice(0, k).map((f) => `<span class="why ${f.effect > 0 ? "up" : "down"}" title="${esc(f.label)}: ${f.effect > 0 ? "gains" : "loses"} ${Math.abs(f.effect).toFixed(1)} places vs a typical value">${f.effect > 0 ? "▲" : "▼"} ${esc(f.label)}</span>`).join("");
+}
+function whyTip(r) {
+  return (r.factors || []).map((f) => `${f.effect > 0 ? "▲" : "▼"} ${esc(f.label)} <b>${f.effect > 0 ? "+" : "−"}${Math.abs(f.effect).toFixed(1)}</b>`).join("<br>") || "No factor moves this driver much from the grid";
+}
 function chip(delta, invert = false) {
   if (!delta) return `<span class="chip same">–</span>`;
   const good = invert ? delta < 0 : delta > 0;
@@ -149,7 +157,7 @@ function renderTable() {
   const rows = [...race.results].sort((a, b) => sortBy === "act" && hasActual ? a.actual_position - b.actual_position : a.predicted_position - b.predicted_position);
   const maxErr = Math.max(...race.results.map((r) => Math.abs((r.actual_position ?? r.predicted_position) - r.predicted_position)), 1);
   $("#race-table").innerHTML = `<thead><tr><th class="num">Pred</th><th>Driver</th><th>Team</th><th class="num">Grid</th><th>vs grid</th>
-      <th class="num">Pred pts</th>${hasActual ? `<th class="num">Actual</th><th>Miss</th><th class="num">Actual pts</th>` : ""}</tr></thead><tbody>` +
+      <th class="num">Pred pts</th>${hasActual ? `<th class="num">Actual</th><th>Miss</th><th class="num">Actual pts</th>` : ""}<th>Why (main factors)</th></tr></thead><tbody>` +
     rows.map((r) => {
       const err = hasActual ? r.actual_position - r.predicted_position : 0;
       return `<tr data-d="${r.driverId}">
@@ -159,7 +167,7 @@ function renderTable() {
         <td class="num pts">${r.predicted_points || "<span class='muted'>0</span>"}</td>
         ${hasActual ? `<td class="num"><span class="pos">${r.actual_position}</span></td>
         <td>${r.dnf ? '<span class="chip dnf">DNF</span>' : err === 0 ? '<span class="chip up">exact</span>' : `<span class="muted small">${err > 0 ? "+" : ""}${err}</span><span class="errbar" style="width:${Math.abs(err) / maxErr * 60}px"></span>`}</td>
-        <td class="num pts">${r.actual_points || "<span class='muted'>0</span>"}</td>` : ""}</tr>`;
+        <td class="num pts">${r.actual_points || "<span class='muted'>0</span>"}</td>` : ""}<td>${whyChips(r.factors, 2)}</td></tr>`;
     }).join("") + "</tbody>";
   $$("#race-table tbody tr").forEach((tr) => { tr.onmouseenter = () => focusDriver(tr.dataset.d); tr.onmouseleave = () => focusDriver(null); });
 }
@@ -220,11 +228,15 @@ function renderSim(d) {
   const max = Math.max(...rs.map((r) => r.expected_finish), rs.length);
   $("#sim-result").innerHTML = rs.map((r, i) => {
     const gain = r.grid - r.predicted_position, c = teamColor(r.constructorId);
-    return `<div class="sim-row" style="animation-delay:${i * 15}ms" title="Expected finish ${r.expected_finish}">
+    return `<div class="sim-row" data-i="${i}" style="animation-delay:${i * 15}ms">
       <span class="pos ${r.predicted_position <= 3 ? "top" : ""}">${r.predicted_position}</span>
       <div class="drv"><span class="teambar" style="background:${c};height:18px"></span><span class="code">${esc(r.code)}</span><span class="name small">P${r.grid}</span></div>
       <div class="sim-track"><div class="sim-fill" style="width:${(1 - (r.expected_finish - 1) / max) * 100}%;background:${c}"></div></div>
       ${chip(gain)}<span class="pts">${r.predicted_points || ""}</span></div>`; }).join("");
+  $$("#sim-result .sim-row").forEach((el) => {
+    el.onmousemove = (e) => { const r = rs[+el.dataset.i]; showTip(e, `<b>${esc(r.driver)}</b> · from P${r.grid}, expected ${r.expected_finish}<br>${whyTip(r)}`); };
+    el.onmouseleave = hideTip;
+  });
 }
 
 /* =====================================================================
@@ -422,6 +434,53 @@ function renderUploadTable(r) {
 }
 
 /* =====================================================================
+   SEASON SIMULATOR
+   ===================================================================== */
+let simReady = false;
+async function initSim() {
+  if (simReady) return; simReady = true;
+  const seasons = await api("/seasons");
+  $("#sim-season").innerHTML = seasons.map((y) => `<option>${y}</option>`).join("");
+  const setRounds = async () => {
+    const races = await api(`/seasons/${$("#sim-season").value}/races`);
+    const r = $("#sim-round"); r.max = races.length; r.value = Math.max(1, Math.round(races.length / 2));
+    r.dataset.names = JSON.stringify(Object.fromEntries(races.map((x) => [x.round, x.name])));
+    showRound();
+  };
+  const showRound = () => { const r = $("#sim-round"), names = JSON.parse(r.dataset.names || "{}");
+    $("#sim-round-label").textContent = `after round ${r.value} of ${r.max}${names[r.value] ? ` (${names[r.value]})` : ""}`; };
+  $("#sim-season").onchange = setRounds; $("#sim-round").oninput = showRound;
+  $("#sim-run").onclick = runSim;
+  await setRounds(); runSim();
+}
+async function runSim() {
+  const y = $("#sim-season").value, r = $("#sim-round").value, n = $("#sim-n").value;
+  $("#sim-run").disabled = true; $("#sim-run").textContent = "Simulating…";
+  try { renderSimResult(await api(`/simulate?year=${y}&after_round=${r}&n=${n}`)); }
+  catch (e) { toast(e.message); }
+  finally { $("#sim-run").disabled = false; $("#sim-run").textContent = "Run simulation"; }
+}
+function renderSimResult(s) {
+  const ds = s.drivers, top = ds.filter((d) => d.p_champion >= 0.001 || d.p_top3 >= 0.05).slice(0, 8);
+  $("#sim-head").innerHTML = `<div class="hero-main"><div class="eyebrow">${s.year} · after round ${s.after_round} · ${s.rounds_left} races left · ${s.n_sims.toLocaleString()} simulated seasons</div>
+    <h1>${ds[0].p_champion >= .5 ? `${esc(ds[0].driver)} is the favourite` : "Open title fight"}</h1>
+    <div class="hero-meta"><span>${pct(ds[0].p_champion)} title chance for ${esc(ds[0].code)}</span>${ds[1] ? `<span>${esc(ds[1].code)} ${pct(ds[1].p_champion)}</span>` : ""}${ds[2] ? `<span>${esc(ds[2].code)} ${pct(ds[2].p_champion)}</span>` : ""}</div></div>`;
+  const mx = Math.max(...top.map((d) => d.p_champion), .01);
+  $("#sim-odds").innerHTML = top.map((d) => `<div class="odds-row"><span class="drv"><span class="teambar" style="background:${teamColor(d.constructorId)};height:20px"></span><b>${esc(d.code)}</b><span class="muted small">${esc(d.team)}</span></span>
+      <div class="track"><div class="fill" style="width:${d.p_champion / mx * 100}%;background:${teamColor(d.constructorId)}"></div></div><b class="num">${d.p_champion < .001 ? "<0.1%" : pct(d.p_champion)}</b></div>`).join("");
+  const pmax = Math.max(...ds.map((d) => d.points_p90), 1);
+  $("#sim-table").innerHTML = `<thead><tr><th>Driver</th><th class="num">Points now</th><th>Expected final points (10th–90th percentile)</th><th class="num">Title</th><th class="num">Top 3</th><th class="num">Exp. wins</th></tr></thead><tbody>` +
+    ds.map((d) => `<tr><td><div class="drv"><span class="teambar" style="background:${teamColor(d.constructorId)}"></span><span class="code">${esc(d.code)}</span><span class="name">${esc(d.driver)}</span></div></td>
+      <td class="num">${d.points_now}</td>
+      <td><div class="range"><div class="rbar" style="left:${d.points_p10 / pmax * 100}%;width:${Math.max((d.points_p90 - d.points_p10) / pmax * 100, .5)}%;background:${teamColor(d.constructorId)}"></div>
+        <div class="rmid" style="left:${d.expected_points / pmax * 100}%"></div></div><span class="muted small">${Math.round(d.expected_points)} (${Math.round(d.points_p10)}–${Math.round(d.points_p90)})</span></td>
+      <td class="num"><b>${d.p_champion < .001 ? "–" : pct(d.p_champion)}</b></td><td class="num">${d.p_top3 < .001 ? "–" : pct(d.p_top3)}</td><td class="num">${d.expected_wins.toFixed(1)}</td></tr>`).join("") + "</tbody>";
+  $("#sim-actual").innerHTML = s.actual_final ? `<div class="card-head"><h3>What actually happened</h3><span class="hint">final ${s.year} standings</span></div>` +
+    s.actual_final.slice(0, 5).map((a) => `<div class="surprise"><span class="pos ${a.position === 1 ? "top" : ""}">${a.position}</span><b style="width:auto">${esc(a.driver)}</b><span class="muted small" style="margin-left:auto">${a.points} pts</span></div>`).join("") +
+    `<p class="muted small" style="margin-top:.6rem">Back-tested on every season since 2014 from one third, half and two thirds of the way through, the simulator's favourite became champion 72% of the time.</p>` : `<p class="muted small">Season not finished in the data yet.</p>`;
+}
+
+/* =====================================================================
    BOOT
    ===================================================================== */
 (async () => {
@@ -433,5 +492,5 @@ function renderUploadTable(r) {
   } catch (e) { st.classList.add("down"); $(".txt", st).textContent = "Model offline"; toast(e.message); return; }
   await loadSeasons();
   const want = location.hash.slice(1);
-  if (["grid", "mlops", "data"].includes(want)) showTab(want);
+  if (["grid", "mlops", "data", "sim"].includes(want)) showTab(want);
 })();

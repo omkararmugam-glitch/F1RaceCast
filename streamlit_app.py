@@ -16,6 +16,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
 
 import altair as alt  # noqa: E402
+import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
@@ -115,6 +116,24 @@ def slope_chart(rows, with_actual):
     return (lines + pts + first + last).properties(height=max(360, 19 * len(rows)))
 
 
+def why(factors, k=2):
+    if not factors:
+        return "close to the grid"
+    return " · ".join(f"{'▲' if f['effect'] > 0 else '▼'} {f['label']} ({f['effect']:+.1f})" for f in factors[:k])
+
+
+def why_chart(r):
+    fs = pd.DataFrame(r["factors"])
+    if fs.empty:
+        st.caption("No single factor moves this driver much from their grid slot.")
+        return
+    fs["direction"] = np.where(fs.effect > 0, "moves up", "moves down")
+    st.altair_chart(alt.Chart(fs).mark_bar(cornerRadiusEnd=3).encode(
+        y=alt.Y("label:N", sort="-x", title=None), x=alt.X("effect:Q", title="Places gained (+) or lost (−) vs a typical value"),
+        color=alt.Color("direction:N", scale=alt.Scale(domain=["moves up", "moves down"], range=["#22c55e", "#ef4444"]), legend=None),
+        tooltip=["label", alt.Tooltip("effect", format="+.2f")]).properties(height=40 * len(fs) + 30), width="stretch")
+
+
 def arrow(d):
     return "–" if d == 0 else (f"▲ {d}" if d > 0 else f"▼ {-d}")
 
@@ -125,7 +144,7 @@ card = p.model_card()
 
 with st.sidebar:
     st.markdown("## 🏁 F1 Race Predictor")
-    page = st.radio("View", ["Race predictions", "Grid builder", "Test a dataset", "Model & MLOps"], label_visibility="collapsed")
+    page = st.radio("View", ["Race predictions", "Grid builder", "Season simulator", "Test a dataset", "Model & MLOps"], label_visibility="collapsed")
     st.caption(f"Model v{card.get('model_version', '?')} · data through {card['data']['latest_year']} round {card['data']['latest_round']}")
     st.caption("Predicts each driver's finishing position and points once the starting grid is known. "
                "Data: [F1DB](https://github.com/f1db/f1db).")
@@ -175,7 +194,14 @@ if page == "Race predictions":
         table["Actual"] = df.actual_position
         table["Miss"] = ["DNF" if r["dnf"] else (r["actual_position"] - r["predicted_position"]) for r in rows]
         table["Actual pts"] = df.actual_points
+    table["Why (main factors)"] = [why(r.get("factors")) for r in rows]
     st.dataframe(table, hide_index=True, width="stretch", height=36 * (len(table) + 1))
+    st.markdown("##### Why? Pick a driver")
+    pick = st.selectbox("Driver", [r["driver"] for r in rows], label_visibility="collapsed")
+    r = next(x for x in rows if x["driver"] == pick)
+    st.caption(f"{r['driver']} starts P{r['grid']} and is expected to finish around P{r['expected_finish']:.1f}. "
+               "Each bar: how many places this factor is worth compared with a typical value for this race.")
+    why_chart(r)
 
 # ------------------------------------------------------------------ grid builder
 elif page == "Grid builder":
@@ -229,6 +255,52 @@ elif page == "Grid builder":
                          alt.Tooltip("expected_finish", title="Expected finish"), alt.Tooltip("predicted_points", title="Points")])
             st.altair_chart(chart.properties(height=24 * len(df)), width="stretch")
             st.caption(f"{res['circuit']} · treated as round {res['round']} of {res['year']}")
+            st.markdown("##### Why?")
+            st.dataframe(pd.DataFrame([{"Pred": r["predicted_position"], "Driver": r["driver"], "Grid": r["grid"], "Main factors": why(r["factors"], 3)}
+                                       for r in rows]), hide_index=True, width="stretch")
+
+# ------------------------------------------------------------------ season simulator
+elif page == "Season simulator":
+    st.title("Season simulator")
+    st.caption("Starts from the real standings after the chosen round and replays the rest of the calendar thousands of times: "
+               "the model's expected finish for every driver, race-day randomness, retirement risk, and season-long form swings. "
+               "Only data up to that round is used. Race points only (no sprints or bonus points).")
+    c1, c2, c3 = st.columns([1, 3, 1])
+    year = c1.selectbox("Season", p.seasons())
+    races = p.races(year)
+    rnd = c2.slider("Start after round", 1, len(races), max(1, len(races) // 2),
+                    format="%d", help="the standings after this round are the starting point")
+    n = c3.selectbox("Simulations", [1000, 2000, 5000], index=1)
+    st.caption(f"After round {rnd}: {races[rnd - 1]['name']}")
+    with st.spinner("Simulating…"):
+        s = p.simulate(year, rnd, n)
+    ds = pd.DataFrame(s["drivers"])
+    lead = ds.iloc[0]
+    st.subheader(f"{lead.driver}: {lead.p_champion:.0%} title chance" + (f" · {s['rounds_left']} races left" if s["rounds_left"] else ""))
+    left, right = st.columns([3, 2])
+    with left:
+        top = ds[ds.p_champion >= 0.001].head(8) if (ds.p_champion >= 0.001).any() else ds.head(5)
+        teams = sorted(top.constructorId.unique())
+        st.altair_chart(alt.Chart(top).mark_bar(cornerRadiusEnd=4).encode(
+            y=alt.Y("code:N", sort="-x", title=None), x=alt.X("p_champion:Q", title="Title chance", axis=alt.Axis(format="%")),
+            color=alt.Color("constructorId:N", scale=alt.Scale(domain=teams, range=[color(t) for t in teams]), legend=None),
+            tooltip=["driver", "team", alt.Tooltip("p_champion", format=".1%", title="Title"), alt.Tooltip("expected_points", title="Expected points")]
+        ).properties(height=40 * len(top) + 30), width="stretch")
+    with right:
+        if s["actual_final"]:
+            st.markdown("##### What actually happened")
+            st.dataframe(pd.DataFrame(s["actual_final"][:5])[["position", "driver", "points"]], hide_index=True, width="stretch")
+            st.caption("Back-tested on every season since 2014 from one third, half and two thirds of the way through, "
+                       "the simulator's favourite became champion 72% of the time.")
+        else:
+            st.caption("Season not finished in the data yet.")
+    st.markdown("##### Projected standings")
+    st.dataframe(pd.DataFrame({"Driver": ds.driver, "Team": ds.team, "Points now": ds.points_now,
+                               "Expected final": ds.expected_points.round(0).astype(int),
+                               "Range (10th–90th pct)": [f"{a:.0f}–{b:.0f}" for a, b in zip(ds.points_p10, ds.points_p90)],
+                               "Title": [f"{x:.1%}" if x >= 0.001 else "–" for x in ds.p_champion],
+                               "Top 3": [f"{x:.0%}" if x >= 0.001 else "–" for x in ds.p_top3], "Expected wins": ds.expected_wins}),
+                 hide_index=True, width="stretch")
 
 # ------------------------------------------------------------------ dataset upload
 elif page == "Test a dataset":

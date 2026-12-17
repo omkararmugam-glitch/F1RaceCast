@@ -139,6 +139,16 @@ def sample_dataset():
                              headers={"Content-Disposition": "attachment; filename=f1_sample_dataset.csv"})
 
 
+@app.get("/api/simulate")
+def simulate_season(year: int, after_round: int, n: int = 2000):
+    """Championship odds: play the rest of `year` after `after_round` n times."""
+    from f1predict.simulate import SimError
+    try:
+        return predictor().simulate(year, after_round, n)
+    except SimError as exc:
+        raise HTTPException(422, str(exc))
+
+
 @app.get("/api/mlops/evaluation")
 def evaluation():
     return read_report("evaluation.json") or {}

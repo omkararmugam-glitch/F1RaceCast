@@ -22,9 +22,23 @@ POINTS = {1: 25, 2: 18, 3: 15, 4: 12, 5: 10, 6: 8, 7: 6, 8: 4, 9: 2, 10: 1}
 
 FEATURES = ["grid", "grid_frac", "n_cars", "drv_form5", "drv_pts5", "drv_dnf10", "drv_gain10", "drv_rank",
             "team_form5", "team_pts5", "team_dnf10", "team_rank", "drv_circuit", "champ_pos", "experience",
-            "teammate_gap", "round", "street", "quali_gap", "teammate_quali_gap", "grid_penalty"]
-# only known when real qualifying times exist; a second estimator covers rows without them
-QUALI_FEATURES = ["quali_gap", "teammate_quali_gap", "grid_penalty"]
+            "teammate_gap", "round", "street", "quali_gap", "teammate_quali_gap", "grid_penalty",
+            "fp_gap", "teammate_fp_gap", "fp_vs_quali"]
+# Weekend-session features (qualifying and practice times). Only known when real timing exists;
+# a second estimator covers rows without them (custom grids, uploads).
+QUALI_FEATURES = ["quali_gap", "teammate_quali_gap", "grid_penalty", "fp_gap", "teammate_fp_gap", "fp_vs_quali"]
+
+FEATURE_LABELS = {
+    "grid": "Grid slot", "grid_frac": "Grid slot (share of field)", "n_cars": "Field size", "drv_form5": "Driver finishes (last 5)",
+    "drv_pts5": "Driver points (last 5)", "drv_dnf10": "Driver retirement rate", "drv_gain10": "Places gained (last 10)",
+    "drv_rank": "Driver form vs field", "team_form5": "Team finishes (last 5)", "team_pts5": "Team points (last 5)",
+    "team_dnf10": "Team retirement rate", "team_rank": "Team form vs field", "drv_circuit": "History at this circuit",
+    "champ_pos": "Championship position", "experience": "Experience", "teammate_gap": "Grid vs team-mate", "round": "Round",
+    "street": "Street circuit", "quali_gap": "Qualifying gap to pole", "teammate_quali_gap": "Qualifying gap to team-mate",
+    "grid_penalty": "Grid penalty", "fp_gap": "Practice pace", "teammate_fp_gap": "Practice gap to team-mate",
+    "fp_vs_quali": "Practice vs qualifying pace"}
+# grid-position features are the starting point of every prediction, not a reason to move from it
+NOT_EXPLAINED = ["grid", "grid_frac", "n_cars", "round"]
 
 PARAM_GRID = [{"learning_rate": lr, "max_depth": d} for lr in (0.03, 0.05) for d in (3, 4)]
 
