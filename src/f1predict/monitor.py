@@ -20,6 +20,9 @@ log = logging.getLogger("f1predict.monitor")
 
 def psi(ref: pd.Series, cur: pd.Series, bins: int = 10) -> float:
     """Population Stability Index between a reference and a current sample."""
+    ref, cur = pd.Series(ref).dropna(), pd.Series(cur).dropna()
+    if len(ref) < 10 or len(cur) < 5:
+        return 0.0
     edges = np.unique(np.quantile(ref, np.linspace(0, 1, bins + 1)))
     if len(edges) < 3:
         edges = np.unique(np.concatenate([[ref.min()], [ref.median()], [ref.max()]]))

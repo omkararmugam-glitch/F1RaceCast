@@ -258,6 +258,7 @@ async function loadMlops() {
       <div class="delta" style="color:${same ? "var(--muted)" : better ? "var(--ok)" : "var(--bad)"}">${same ? "same as baseline" : better ? "better than baseline" : "worse than baseline"}</div></div>`;
   }).join("");
 
+  $("#mlops-acc").innerHTML = accuracyHTML(c, b);
   drawRaceChart(races, c.position_mae, b.position_mae);
 
   const labels = { beats_grid_baseline: ["Beats the grid-only baseline", `${c.position_mae.toFixed(2)} vs ${b.position_mae.toFixed(2)}`],
@@ -269,7 +270,10 @@ async function loadMlops() {
   const imp = Object.entries(card.feature_importance).filter(([, v]) => v > 0), mx = Math.max(...imp.map((x) => x[1]));
   const NICE = { grid: "Grid slot", team_pts5: "Team points (last 5)", drv_pts5: "Driver points (last 5)", champ_pos: "Championship position",
     teammate_gap: "Gap to team-mate", team_form5: "Team finish (last 5)", drv_form5: "Driver finish (last 5)", drv_circuit: "History at circuit",
-    drv_dnf10: "Retirement rate", experience: "Experience", round: "Round", street: "Street circuit" };
+    drv_dnf10: "Retirement rate", experience: "Experience", round: "Round", street: "Street circuit",
+    grid_frac: "Grid slot (share of field)", n_cars: "Field size", drv_gain10: "Places gained (last 10)", drv_rank: "Driver form rank in field",
+    team_rank: "Team form rank in field", team_dnf10: "Team retirement rate", quali_gap: "Qualifying gap to pole",
+    teammate_quali_gap: "Qualifying gap to team-mate", grid_penalty: "Grid penalty" };
   $("#importance").innerHTML = imp.map(([k, v]) => `<div class="row"><span title="${k}">${NICE[k] || k}</span><div class="track"><div class="fill" style="width:${v / mx * 100}%"></div></div><span class="muted num">${v.toFixed(2)}</span></div>`).join("");
 
   if (mon.status) {
@@ -296,6 +300,23 @@ async function loadMlops() {
     (plog.recent.length ? plog.recent.slice(0, 8).map((p) => `<tr><td>${new Date(p.ts).toLocaleTimeString(undefined, { timeStyle: "short" })}</td><td>${p.kind}</td>
       <td class="muted">${p.kind === "race" ? `${p.request.year} R${p.request.round}` : p.kind === "dataset" ? `${p.request.races} races${p.position_mae != null ? ` · error ${p.position_mae.toFixed(2)}` : ""}` : esc(p.request.circuitId)}</td><td>${p.top3.map((x) => esc(x.split("-").filter((w) => w !== "jr").at(-1).replace(/^./, (c) => c.toUpperCase()))).join(", ")}</td></tr>`).join("")
       : `<tr><td colspan="4" class="muted">No predictions yet.</td></tr>`) + "</tbody>";
+}
+
+
+/* accuracy-style view of the same predictions, model vs grid-only */
+const ACC = [["head_to_head_acc", "Head-to-head", "pick which of two drivers finishes ahead"],
+  ["head_to_head_finishers_acc", "Head-to-head, finishers only", "same, ignoring cars that retired"],
+  ["podium_acc", "Podium yes/no", "each driver correctly called on or off the podium"],
+  ["points_finish_acc", "Points yes/no", "each driver correctly called in or out of the top 10"],
+  ["within3_acc", "Within 3 places", "predicted position within 3 of the actual one"],
+  ["exact_acc", "Exact position", "predicted position exactly right"]];
+function accuracyHTML(m, b) {
+  if (m.head_to_head_acc == null) return "";
+  return `<table class="plain acc"><thead><tr><th>Accuracy view</th><th class="num">Model</th><th class="num">Grid only</th><th></th></tr></thead><tbody>` +
+    ACC.map(([k, l, hint]) => { const d = m[k] - b[k];
+      return `<tr><td><b>${l}</b><div class="muted small">${hint}</div></td><td class="num"><b>${pct(m[k])}</b></td><td class="num muted">${pct(b[k])}</td>
+        <td><span class="chip ${Math.abs(d) < .0005 ? "same" : d > 0 ? "up" : "down"}">${d >= 0 ? "+" : ""}${(d * 100).toFixed(1)} pts</span></td></tr>`; }).join("") +
+    `</tbody></table><p class="muted small" style="margin:.6rem .2rem 0">${pct(m.dnf_rate)} of drivers in these races retired. Retirements and incidents can't be known before the start, which caps every pre-race model.</p>`;
 }
 
 function drawRaceChart(rows, modelMae, baseMae, target = "#race-chart") {
@@ -373,6 +394,7 @@ function renderUpload(r, name) {
         <div class="cmp"><span>Grid only</span><span class="bar"><i style="width:${base / mx * 100}%;background:var(--muted)"></i></span><span>${f(base)}</span></div>
         <div class="delta" style="color:${same ? "var(--muted)" : better ? "var(--ok)" : "var(--bad)"}">${same ? "same as baseline" : better ? "better than baseline" : "worse than baseline"}</div></div>`;
     }).join("");
+    $("#up-acc").innerHTML = accuracyHTML(c, b);
     drawRaceChart(r.per_race, c.position_mae, b.position_mae, "#up-chart");
   }
   const races = [...new Set(r.predictions.map((p) => p.race))];

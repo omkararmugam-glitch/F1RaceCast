@@ -10,8 +10,15 @@ import pandas as pd
 
 from . import config
 
-FILL = {"drv_form5": 15, "drv_pts5": 0, "drv_dnf10": 0.15, "team_form5": 15, "team_pts5": 0,
-        "drv_circuit": 15, "champ_pos": 20, "teammate_gap": 0}
+FILL = {"drv_form5": 15, "drv_pts5": 0, "drv_dnf10": 0.15, "team_form5": 15, "team_pts5": 0, "team_dnf10": 0.15,
+        "drv_circuit": 15, "champ_pos": 20, "teammate_gap": 0, "drv_gain10": 0}
+
+
+# Teams that were renamed keep their form across the rename (same factory, same people).
+LINEAGE = {"toro-rosso": "faenza", "alphatauri": "faenza", "rb": "faenza", "racing-bulls": "faenza",
+           "force-india": "silverstone", "racing-point": "silverstone", "aston-martin": "silverstone",
+           "sauber": "hinwil", "alfa-romeo": "hinwil", "kick-sauber": "hinwil", "audi": "hinwil",
+           "lotus-f1": "enstone", "renault": "enstone", "alpine": "enstone", "marussia": "banbury", "manor": "banbury"}
 
 
 def _lagged_roll(s: pd.Series, w: int) -> pd.Series:
@@ -25,13 +32,17 @@ def build(history: pd.DataFrame, standings: pd.DataFrame, prior_starts: pd.Serie
     df["drv_pts5"] = d.pts.apply(lambda s: _lagged_roll(s, 5))
     df["drv_dnf10"] = d.dnf.apply(lambda s: _lagged_roll(s, 10))
     df["experience"] = d.cumcount() + prior_starts.reindex(df.driverId).fillna(0).values
+    df["gained"] = df.grid - df.finish
+    df["drv_gain10"] = d.gained.apply(lambda s: _lagged_roll(s, 10))
 
-    t = (df.groupby(["constructorId", "raceId", "date"], as_index=False)
-           .agg(tf=("finish", "mean"), tp=("pts", "mean")).sort_values("date"))
-    tg = t.groupby("constructorId", group_keys=False)
+    df["team_key"] = df.constructorId.map(LINEAGE).fillna(df.constructorId)
+    t = (df.groupby(["team_key", "raceId", "date"], as_index=False)
+           .agg(tf=("finish", "mean"), tp=("pts", "mean"), td=("dnf", "mean")).sort_values("date"))
+    tg = t.groupby("team_key", group_keys=False)
     t["team_form5"] = tg.tf.apply(lambda s: _lagged_roll(s, 5))
     t["team_pts5"] = tg.tp.apply(lambda s: _lagged_roll(s, 5))
-    df = df.merge(t[["constructorId", "raceId", "team_form5", "team_pts5"]], on=["constructorId", "raceId"], how="left")
+    t["team_dnf10"] = tg.td.apply(lambda s: _lagged_roll(s, 10))
+    df = df.merge(t[["team_key", "raceId", "team_form5", "team_pts5", "team_dnf10"]], on=["team_key", "raceId"], how="left")
 
     df = df.sort_values("date")
     df["drv_circuit"] = df.groupby(["driverId", "circuitId"]).finish.transform(lambda s: s.shift(1).expanding().mean())
@@ -49,7 +60,18 @@ def build(history: pd.DataFrame, standings: pd.DataFrame, prior_starts: pd.Serie
     pair = df.groupby(["raceId", "constructorId"]).grid
     df["teammate_gap"] = np.where(pair.transform("size") == 2, 2 * df.grid - pair.transform("sum"), np.nan)
     df["street"] = (df.circuitType == "STREET").astype(int)
+    # qualifying pace: % slower than the fastest qualifier (NaN when unknown, e.g. a custom grid)
+    best = df.groupby("raceId").quali_ms.transform("min")
+    df["quali_gap"] = (df.quali_ms / best - 1).clip(upper=0.1) * 100
+    tm = df.groupby(["raceId", "constructorId"]).quali_ms
+    df["teammate_quali_gap"] = np.where(tm.transform("size") == 2, (df.quali_ms / tm.transform("min") - 1).clip(upper=0.05) * 100, np.nan)
+    # grid penalty: started further back than qualified (positive = penalty)
+    df["grid_penalty"] = df.grid - df.quali_pos
     df = df.fillna(FILL)
+    # how this driver and team rank against *this* field (form is relative, grids differ in size)
+    df["team_rank"] = df.groupby("raceId").team_pts5.rank(ascending=False, method="average")
+    df["drv_rank"] = df.groupby("raceId").drv_pts5.rank(ascending=False, method="average")
+    df["grid_frac"] = (df.grid - 1) / (df.n_cars - 1).clip(lower=1)
     return df.drop(columns=["prev_pos"]).sort_values(["date", "grid"]).reset_index(drop=True)
 
 

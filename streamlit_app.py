@@ -69,6 +69,22 @@ def load_app(version: str):
     return mods, predictor, resolver
 
 
+ACC = [("head_to_head_acc", "Head-to-head (which of two drivers finishes ahead)"),
+       ("head_to_head_finishers_acc", "Head-to-head, finishers only"),
+       ("podium_acc", "Podium yes/no, per driver"), ("points_finish_acc", "Points (top 10) yes/no, per driver"),
+       ("within3_acc", "Within 3 places"), ("exact_acc", "Exact position")]
+
+
+def accuracy_table(m, b):
+    if "head_to_head_acc" not in m:
+        return
+    st.markdown("##### How often is it right?")
+    st.dataframe(pd.DataFrame([{"Accuracy view": label, "Model": f"{m[k]:.1%}", "Grid only": f"{b[k]:.1%}",
+                                "Difference": f"{(m[k] - b[k]) * 100:+.1f} pts"} for k, label in ACC]), hide_index=True, width="stretch")
+    st.caption(f"{m['dnf_rate']:.0%} of drivers in these races retired. Retirements and incidents can't be known before the start, "
+               "which caps every pre-race model.")
+
+
 def podium_html(title, rows, key):
     by = {r[key]: r for r in rows if r.get(key) in (1, 2, 3)}
     h = {1: 90, 2: 66, 3: 50}
@@ -267,6 +283,7 @@ elif page == "Test a dataset":
                                                         ("Winner correct", "winner_hit", False, "{:.0%}")]):
                 col.metric(label, fmt.format(c[key]), delta=f"{fmt.format(c[key] - b[key])} vs grid-only ({fmt.format(b[key])})",
                            delta_color="inverse" if lower else "normal")
+            accuracy_table(c, b)
             pr = pd.DataFrame(r["per_race"])
             pr["result"] = ["model better" if m < bm else "model worse" if m > bm else "tie" for m, bm in zip(pr.position_mae, pr.baseline_position_mae)]
             chart = alt.Chart(pr).mark_bar().encode(
@@ -300,6 +317,7 @@ else:
         col.metric(label, fmt.format(c[key]), delta=(fmt.format(delta) if key != "position_mae" else f"{delta:.2f}") + " vs grid-only",
                    delta_color="inverse" if lower else "normal")
 
+    accuracy_table(c, b)
     stages = ["Data", "Features", "Train", "Gate", "Registry", "Serve", "Monitor"]
     mon = read_report("monitoring.json") or {}
     status = {"Gate": "✅ passed" if card["gate"]["passed"] else "❌ failed", "Monitor": {"ok": "✅ ok", "warn": "⚠️ warn", "alert": "🔴 alert"}.get(mon.get("status"), "–")}

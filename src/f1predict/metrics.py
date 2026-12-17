@@ -15,6 +15,13 @@ def rank_within_race(frame: pd.DataFrame, score) -> pd.DataFrame:
     return f
 
 
+def _head_to_head(g: pd.DataFrame) -> float:
+    """Share of driver pairs in a race whose order the prediction gets right."""
+    p, a = g.pred_pos.values, g.finish.values
+    i, j = np.triu_indices(len(g), 1)
+    return float(((p[i] < p[j]) == (a[i] < a[j])).mean()) if len(i) else float("nan")
+
+
 def _overlap(g: pd.DataFrame, k: int) -> float:
     return len(set(g.nsmallest(k, "pred_pos").driverId) & set(g[g.finish <= k].driverId)) / k
 
@@ -32,6 +39,19 @@ def race_metrics(f: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
+def accuracy(f: pd.DataFrame) -> dict:
+    """Accuracy-style views of the same predictions (each is a % of correct calls)."""
+    h2h = [_head_to_head(g) for _, g in f.groupby("raceId")]
+    h2h_fin = [_head_to_head(g) for _, g in f[f.dnf == 0].groupby("raceId")]
+    return {"points_finish_acc": round(float(((f.pred_pos <= 10) == (f.finish <= 10)).mean()), 4),
+            "podium_acc": round(float(((f.pred_pos <= 3) == (f.finish <= 3)).mean()), 4),
+            "head_to_head_acc": round(float(np.nanmean(h2h)), 4),
+            "head_to_head_finishers_acc": round(float(np.nanmean(h2h_fin)), 4),
+            "within3_acc": round(float(((f.pred_pos - f.finish).abs() <= 3).mean()), 4),
+            "exact_acc": round(float((f.pred_pos == f.finish).mean()), 4),
+            "dnf_rate": round(float(f.dnf.mean()), 4)}
+
+
 def summarize(f: pd.DataFrame) -> dict:
     r = race_metrics(f)
     return {"position_mae": round(float((f.pred_pos - f.finish).abs().mean()), 4),
@@ -40,7 +60,8 @@ def summarize(f: pd.DataFrame) -> dict:
             "top10_hit": round(float(r.top10_hit.mean()), 4),
             "podium_hit": round(float(r.podium_hit.mean()), 4),
             "winner_hit": round(float(r.winner_hit.mean()), 4),
-            "n_races": int(len(r))}
+            "n_races": int(len(r)),
+            **accuracy(f)}
 
 
 def baseline_score(frame: pd.DataFrame) -> np.ndarray:

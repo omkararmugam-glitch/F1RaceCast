@@ -57,3 +57,11 @@ def test_bad_files(ctx, raw, msg):
     d, res, model, upload = ctx
     with pytest.raises(upload.UploadError, match=msg):
         upload.evaluate(raw, d, res, model)
+
+
+def test_history_grid_slots_are_unique_and_gapless(ctx):
+    """Pit-lane starters and non-starters used to leave duplicate / missing grid slots."""
+    d = ctx[0]
+    g = d.history.groupby("raceId").grid
+    assert not g.apply(lambda s: s.duplicated().any()).any()
+    assert (g.max() == g.size()).all()

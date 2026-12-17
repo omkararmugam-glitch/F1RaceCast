@@ -57,6 +57,9 @@ def load() -> F1Data:
 
     df = results[(results.year >= config.START_YEAR) & ~results.positionText.isin(NON_STARTERS)].copy()
     df = df.merge(races[["raceId", "date", "circuitId", "circuitType"]], on="raceId")
+    q = _read("races-qualifying-results")
+    q["quali_ms"] = q[["q1Millis", "q2Millis", "q3Millis", "timeMillis"]].min(axis=1)
+    df = df.merge(q.groupby(["raceId", "driverId"], as_index=False).quali_ms.min(), on=["raceId", "driverId"], how="left")
     df = clean(df)
 
     standings = _read("races-driver-standings")[["year", "round", "driverId", "positionNumber"]]
@@ -76,7 +79,14 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
     df = df.copy()
     df["date"] = pd.to_datetime(df["date"])
     df["n_cars"] = df.groupby("raceId").driverId.transform("size")
-    df["grid"] = df.gridPositionNumber.fillna(df.n_cars).astype(float)      # pit-lane start = back of grid
+    # Starting slot 1..n among the cars that actually started: closes gaps left by non-starters and puts
+    # pit-lane starters (no grid number) at the back in qualifying order, so no two cars share a slot.
+    qual = pd.to_numeric(df.get("qualificationPositionNumber"), errors="coerce") if "qualificationPositionNumber" in df else None
+    key = pd.to_numeric(df.gridPositionNumber, errors="coerce").fillna(1000) + (qual.fillna(99) / 1000 if qual is not None else 0)
+    df["grid"] = key.groupby(df.raceId).rank(method="first").astype(float)
+    df["quali_pos"] = qual.groupby(df.raceId).rank(method="first") if qual is not None else float("nan")
+    if "quali_ms" not in df:
+        df["quali_ms"] = float("nan")
     if "positionDisplayOrder" in df:
         df["finish"] = df.groupby("raceId").positionDisplayOrder.rank(method="first")
         df["dnf"] = df.positionNumber.isna().astype(float)
