@@ -30,11 +30,17 @@ def season(model, d: data.F1Data, year: int, after_round: int, n_sims: int = 200
     if cal.empty:
         raise SimError(f"no calendar for {year}")
     last_round = int(cal["round"].max())
-    if not 1 <= after_round <= last_round:
-        raise SimError(f"round must be between 1 and {last_round}")
+    if not 0 <= after_round <= last_round:
+        raise SimError(f"round must be between 0 (before the season) and {last_round}")
     hist = d.history[(d.history.year < year) | ((d.history.year == year) & (d.history["round"] <= after_round))]
+    hist = hist[hist.finish.notna()]
     snap_st = d.standings[(d.standings.year < year) | ((d.standings.year == year) & (d.standings["round"] <= after_round))]
-    snap_race = hist[(hist.year == year) & (hist["round"] == after_round)]
+    if after_round == 0:            # pre-season: last season's final race gives the entry list, nobody has points
+        if hist.empty:
+            raise SimError("no earlier race to take the entry list from")
+        snap_race = hist[hist.raceId == hist.sort_values("date").raceId.iloc[-1]]
+    else:
+        snap_race = hist[(hist.year == year) & (hist["round"] == after_round)]
     if snap_race.empty:
         raise SimError(f"{year} round {after_round} has no results")
     now = snap_st[(snap_st.year == year) & (snap_st["round"] == after_round)].set_index("driverId")
@@ -69,7 +75,10 @@ def season(model, d: data.F1Data, year: int, after_round: int, n_sims: int = 200
         for rid, g in feat.groupby("raceId", sort=False):
             g = g.set_index("driverId").reindex(drivers)
             exp = g.expected.values
-            p_dnf = np.clip(0.5 * g.drv_dnf10.values + 0.5 * g.team_dnf10.values, DNF_MIN, DNF_MAX)
+            if hasattr(model, "predict_dnf"):        # retirement-risk model
+                p_dnf = np.clip(model.predict_dnf(g), DNF_MIN, DNF_MAX)
+            else:
+                p_dnf = np.clip(0.5 * g.drv_dnf10.values + 0.5 * g.team_dnf10.values, DNF_MIN, DNF_MAX)
             score = exp + shock + rng.normal(0, SIM_NOISE, (n_sims, n)) + (rng.random((n_sims, n)) < p_dnf) * 100
             pos = score.argsort(1).argsort(1)                 # 0-based finishing position
             total += POINTS[pos]
@@ -89,7 +98,8 @@ def season(model, d: data.F1Data, year: int, after_round: int, n_sims: int = 200
     out.sort(key=lambda r: (-r["p_champion"], -r["expected_points"]))
     actual = None
     final = d.standings[(d.standings.year == year) & (d.standings["round"] == last_round)]
-    if len(final) and int(d.history[d.history.year == year]["round"].max()) == last_round:
+    done = d.history[(d.history.year == year) & d.history.finish.notna()]
+    if len(final) and len(done) and int(done["round"].max()) == last_round:
         f = final.sort_values("positionNumber")
         actual = [{"driverId": r.driverId, "driver": d.names["drivers"].get(r.driverId, r.driverId), "position": int(r.positionNumber),
                    "points": float(r.points)} for r in f.head(10).itertuples()]

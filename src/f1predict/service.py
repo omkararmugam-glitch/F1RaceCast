@@ -6,7 +6,7 @@ from datetime import timedelta
 
 import pandas as pd
 
-from . import config, data, explain, features, metrics, simulate, upload
+from . import config, data, explain, features, metrics, registry, simulate, upload, weather
 from .train import current_champion
 
 
@@ -49,14 +49,15 @@ class Predictor:
     # ---------- predictions ----------
     def _format(self, f: pd.DataFrame) -> list[dict]:
         out = []
-        f = f.assign(why=explain.factors(self.model, f))
+        f = f.assign(why=explain.factors(self.model, f), risk=self.model.predict_dnf(f))
         for x in f.sort_values("pred_pos").itertuples():
             row = {"driverId": x.driverId, "driver": self.name("drivers", x.driverId),
                    "code": self.d.names["abbr"].get(x.driverId) or x.driverId[:3].upper(),
                    "constructorId": x.constructorId,
                    "team": self.name("constructors", x.constructorId), "grid": int(x.grid),
                    "predicted_position": int(x.pred_pos), "predicted_points": int(x.pred_pts),
-                   "expected_finish": round(float(x.score), 2), "factors": x.why}
+                   "expected_finish": round(float(x.score), 2), "factors": x.why,
+                   "retire_risk": round(float(x.risk), 3)}
             if pd.notna(x.finish):
                 row.update(actual_position=int(x.finish), actual_points=int(x.pts), dnf=bool(x.dnf))
             out.append(row)
@@ -78,22 +79,72 @@ class Predictor:
             res["metrics"] = metrics.summarize(ranked)
         return res
 
-    def predict_custom(self, circuit_id: str, entries: list[dict], year: int | None = None, rnd: int | None = None) -> dict:
+    def predict_custom(self, circuit_id: str, entries: list[dict], year: int | None = None, rnd: int | None = None,
+                       date=None, wx: dict | None = None) -> dict:
         """entries: [{driverId, constructorId, grid}]. Builds features as if the race happens next."""
         last = self.d.history.iloc[-1]
         year = year or int(last.year)
         rnd = rnd or int(last["round"]) + 1
         ctype = self.d.races.loc[self.d.races.circuitId == circuit_id, "circuitType"]
-        rows = pd.DataFrame([{"raceId": -1, "year": year, "round": rnd, "date": last.date + timedelta(days=7),
+        wx = wx or {}
+        rows = pd.DataFrame([{"raceId": -1, "year": year, "round": rnd, "date": pd.Timestamp(date) if date is not None else last.date + timedelta(days=7),
                               "circuitId": circuit_id, "circuitType": ctype.iloc[-1] if len(ctype) else "RACE",
                               "driverId": e["driverId"], "constructorId": e["constructorId"],
-                              "gridPositionNumber": float(e["grid"])} for e in entries])
+                              "gridPositionNumber": float(e["grid"]),
+                              "rain": wx.get("rain"), "air_temp": wx.get("air_temp")} for e in entries])
+        rows[["rain", "air_temp"]] = rows[["rain", "air_temp"]].astype(float)
         rows = data.clean(rows)
         hist = pd.concat([self.d.history, rows], ignore_index=True)
         f = features.build(hist, self.d.standings, self.d.prior_starts)
         f = f[f.raceId == -1]
         ranked = metrics.rank_within_race(f, self.model.predict(f))
         return {"circuit": self.name("circuits", circuit_id), "year": year, "round": rnd, "results": self._format(ranked)}
+
+    # ---------- upcoming races (next season included, from the announced calendar) ----------
+    def upcoming(self) -> list[dict]:
+        done = self.d.history[self.d.history.finish.notna()]
+        last_date = done.date.max()
+        cal = self.d.races[(pd.to_datetime(self.d.races.date) > last_date) & ~self.d.races.raceId.isin(done.raceId)]
+        cal = cal.sort_values(["year", "round"])
+        return [{"raceId": int(r.raceId), "year": int(r.year), "round": int(r.round), "name": r.gpName,
+                 "date": str(r.date)[:10], "circuitId": r.circuitId, "circuit": self.name("circuits", r.circuitId),
+                 "source": "announced calendar" if getattr(r, "bundled", False) is True else "F1DB"}
+                for r in cal.itertuples()]
+
+    def projected_grid(self, n_recent: int = 5) -> list[dict]:
+        """Entry list of the latest race, ordered by each driver's average starting slot over recent races
+        (a stand-in for qualifying until real qualifying results exist)."""
+        done = self.d.history[self.d.history.finish.notna()]
+        last = done[done.raceId == done.sort_values("date").raceId.iloc[-1]]
+        recent = done[done.driverId.isin(last.driverId)].sort_values("date").groupby("driverId").grid.apply(lambda s: s.tail(n_recent).mean())
+        order = last.assign(avg=last.driverId.map(recent)).sort_values("avg")
+        return [{"driverId": x.driverId, "constructorId": x.constructorId, "grid": i,
+                 "avg_grid": round(float(x.avg), 1)} for i, x in enumerate(order.itertuples(), start=1)]
+
+    def predict_upcoming(self, race_id: int, entries: list[dict] | None = None) -> dict:
+        race = next((r for r in self.upcoming() if r["raceId"] == race_id), None)
+        if race is None:
+            raise KeyError(f"race {race_id} is not an upcoming race")
+        row = self.d.races.set_index("raceId").loc[race_id]
+        lat, lon = self.d.names["circuit_latlon"].get(race["circuitId"], (None, None))
+        wx = weather.forecast(pd.Series({"raceId": race_id, "date": race["date"], "time": row.get("time")}), lat, lon) \
+            if lat is not None else None
+        custom = bool(entries)
+        entries = entries or self.projected_grid()
+        res = self.predict_custom(race["circuitId"], entries, year=race["year"], rnd=race["round"], date=race["date"], wx=wx)
+        res.update(name=race["name"], date=race["date"], raceId=race_id, source=race["source"],
+                   grid_source="your grid" if custom else "projected from recent qualifying",
+                   weather=wx, lineup_note="Line-up = the most recent race's drivers and teams. Edit it in the grid builder for "
+                                           "driver changes. Once qualifying is published in F1DB, the race appears under Race predictions.")
+        return res
+
+    def models(self) -> dict:
+        return {"versions": registry.versions(), "events": registry.events()}
+
+    def promote(self, run_id: str) -> dict:
+        ev = registry.promote(run_id)
+        self.model, self.meta = current_champion()
+        return ev
 
     # ---------- uploaded datasets ----------
     def evaluate_upload(self, raw: bytes) -> dict:

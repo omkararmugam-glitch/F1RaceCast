@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 
 import pandas as pd
 
-from . import config
+from . import config, weather
 
 log = logging.getLogger(__name__)
 NON_STARTERS = ["DNS", "DNQ", "DNPQ", "DNP", "EX"]
@@ -56,6 +56,7 @@ def load() -> F1Data:
     races = races.merge(gps, on="grandPrixId", how="left")
 
     df = results[(results.year >= config.START_YEAR) & ~results.positionText.isin(NON_STARTERS)].copy()
+    races = add_bundled_calendar(races, _read("circuits"))
     df = df.merge(races[["raceId", "date", "circuitId", "circuitType"]], on="raceId")
     q = _read("races-qualifying-results")
     q["quali_ms"] = q[["q1Millis", "q2Millis", "q3Millis", "timeMillis"]].min(axis=1)
@@ -64,6 +65,12 @@ def load() -> F1Data:
     fp = pd.concat([_read(f"races-free-practice-{n}-results")[["raceId", "driverId", "timeMillis"]] for n in (1, 2, 3)])
     df = df.merge(fp.groupby(["raceId", "driverId"], as_index=False).timeMillis.min().rename(columns={"timeMillis": "fp_ms"}),
                   on=["raceId", "driverId"], how="left")
+    # pit stops (a tyre-wear / strategy signal) - only ever used lagged, they are race outcomes
+    ps = _read("races-pit-stops")
+    ps = ps[ps.year >= config.START_YEAR]
+    stops = ps.groupby(["raceId", "driverId"]).agg(n_stops=("stop", "max"), pit_ms=("timeMillis", "median")).reset_index()
+    df = df.merge(stops, on=["raceId", "driverId"], how="left")
+    df = df.merge(weather.load_cache()[["raceId", "rain", "air_temp"]], on="raceId", how="left")
     df = clean(df)
 
     standings = _read("races-driver-standings")[["year", "round", "driverId", "positionNumber", "points"]]
@@ -75,7 +82,24 @@ def load() -> F1Data:
         "constructors": _read("constructors").set_index("id")["name"].to_dict(),
         "circuits": _read("circuits").set_index("id")["name"].to_dict(),
     }
+    circuits = _read("circuits").set_index("id")
+    names["circuit_latlon"] = circuits[["latitude", "longitude"]].apply(tuple, axis=1).to_dict()
     return F1Data(df, standings, prior, races, names)
+
+
+def add_bundled_calendar(races: pd.DataFrame, circuits: pd.DataFrame) -> pd.DataFrame:
+    """Add announced future races (assets/calendar.csv) for seasons F1DB does not list yet."""
+    path = config.WEATHER_CACHE.parent / "calendar.csv"
+    if not path.exists():
+        return races
+    cal = pd.read_csv(path)
+    cal = cal[~cal.year.isin(races.year.unique())]
+    if cal.empty:
+        return races
+    ctype = circuits.set_index("id")["type"]
+    cal = cal.assign(raceId=900_000 + cal.year * 100 + cal["round"], circuitType=cal.circuitId.map(ctype).fillna("RACE"),
+                     officialName=cal.gpName + " Grand Prix", time=None, laps=float("nan"), bundled=True)
+    return pd.concat([races, cal.drop(columns=["sprint"])], ignore_index=True)
 
 
 def clean(df: pd.DataFrame) -> pd.DataFrame:
@@ -89,7 +113,7 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
     key = pd.to_numeric(df.gridPositionNumber, errors="coerce").fillna(1000) + (qual.fillna(99) / 1000 if qual is not None else 0)
     df["grid"] = key.groupby(df.raceId).rank(method="first").astype(float)
     df["quali_pos"] = qual.groupby(df.raceId).rank(method="first") if qual is not None else float("nan")
-    for col in ("quali_ms", "fp_ms"):
+    for col in ("quali_ms", "fp_ms", "n_stops", "pit_ms", "rain", "air_temp"):
         if col not in df:
             df[col] = float("nan")
     if "positionDisplayOrder" in df:

@@ -67,3 +67,19 @@ def summarize(f: pd.DataFrame) -> dict:
 def baseline_score(frame: pd.DataFrame) -> np.ndarray:
     """'Everyone finishes where they started'."""
     return frame.grid.values + np.arange(len(frame)) * 1e-9
+
+
+def dnf_metrics(p: np.ndarray, y: np.ndarray, base_rate: float) -> dict:
+    """Retirement-risk model quality vs a constant 'historical retirement rate' guess."""
+    from sklearn.metrics import brier_score_loss, log_loss, roc_auc_score
+    p, y = np.clip(np.asarray(p, float), 1e-4, 1 - 1e-4), np.asarray(y, int)
+    base = np.full(len(y), base_rate)
+    top = np.argsort(-p)[: max(1, int(round(y.mean() * len(y))))]
+    return {"dnf_brier": round(float(brier_score_loss(y, p)), 4),
+            "dnf_brier_base_rate": round(float(brier_score_loss(y, base)), 4),
+            "dnf_log_loss": round(float(log_loss(y, p, labels=[0, 1])), 4),
+            "dnf_log_loss_base_rate": round(float(log_loss(y, base, labels=[0, 1])), 4),
+            "dnf_auc": round(float(roc_auc_score(y, p)), 4) if 0 < y.mean() < 1 else float("nan"),
+            # of the cars the model rates riskiest (as many as actually retired), how many did retire
+            "dnf_precision_at_k": round(float(y[top].mean()), 4),
+            "dnf_rate": round(float(y.mean()), 4), "dnf_pred_mean": round(float(p.mean()), 4)}

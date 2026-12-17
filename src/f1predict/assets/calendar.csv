@@ -1,0 +1,25 @@
+year,round,date,grandPrixId,circuitId,gpName,sprint
+2027,1,2027-03-14,bahrain,bahrain,Bahrain,1
+2027,2,2027-03-21,saudi-arabia,jeddah,Saudi Arabia,0
+2027,3,2027-04-04,australia,melbourne,Australia,1
+2027,4,2027-04-11,japan,suzuka,Japan,1
+2027,5,2027-04-18,china,shanghai,China,0
+2027,6,2027-05-02,miami,miami,Miami,0
+2027,7,2027-05-23,canada,montreal,Canada,1
+2027,8,2027-06-06,monaco,monaco,Monaco,1
+2027,9,2027-06-20,portugal,portimao,Portugal,0
+2027,10,2027-07-04,great-britain,silverstone,Great Britain,1
+2027,11,2027-07-11,austria,spielberg,Austria,0
+2027,12,2027-07-25,belgium,spa-francorchamps,Belgium,0
+2027,13,2027-08-01,hungary,hungaroring,Hungary,0
+2027,14,2027-09-05,italy,monza,Italy,1
+2027,15,2027-09-12,spain,madring,Spain,0
+2027,16,2027-09-26,azerbaijan,baku,Azerbaijan,0
+2027,17,2027-10-03,turkey,istanbul,Turkey,0
+2027,18,2027-10-10,singapore,marina-bay,Singapore,0
+2027,19,2027-10-24,united-states,austin,United States,0
+2027,20,2027-10-31,mexico,mexico-city,Mexico,0
+2027,21,2027-11-07,sao-paulo,interlagos,São Paulo,1
+2027,22,2027-11-20,las-vegas,las-vegas,Las Vegas,0
+2027,23,2027-12-05,qatar,lusail,Qatar,1
+2027,24,2027-12-12,abu-dhabi,yas-marina,Abu Dhabi,1

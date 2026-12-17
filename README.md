@@ -43,6 +43,34 @@ simulator's favourite became champion 72% of the time. API: `GET /api/simulate?y
 
 ![Season simulator](docs/screenshot-simulator.png)
 
+## Next races (including 2027)
+
+The **Next races** tab predicts every race that has no result yet: remaining F1DB races, plus next
+season from the announced calendar bundled in `src/f1predict/assets/calendar.csv` (the 2027 calendar,
+24 rounds, as published by F1). Before qualifying the grid is projected from each driver's last 5
+starting slots; the line-up is the latest race's drivers and teams (edit it in the grid builder for driver
+moves). Races within 16 days get an Open-Meteo weather forecast. When F1DB publishes qualifying and
+results, the race moves to the Race tab and is scored. The season simulator also offers pre-season odds
+(round 0) for next season. API: `GET /api/upcoming`, `POST /api/upcoming/{raceId}/prediction`.
+
+## Retirement-risk model
+
+A separate logistic regression predicts each car's chance of not finishing from driver and team
+reliability, retirements at the circuit, grid slot, experience and rain. On the 2025–26 test races:
+Brier 0.113 vs 0.118 for the average rate, AUC 0.66; of the cars it rates riskiest, 35% retired (average
+14%). Retirements are mostly unforeseeable crashes and failures, so this is a modest but real edge. It
+feeds the retire-risk column and the season simulator, and the gate checks it beats the average rate.
+
+## Weather and tyre data
+
+- **Tyres / strategy:** F1DB has every pit stop since 2014. Features: average stops per car at the circuit
+  (tyre wear) and each team's recent pit-stop speed. Tyre compounds per stint are not in F1DB (they need
+  FastF1/OpenF1). No measurable accuracy gain on the test seasons (within noise).
+- **Weather:** `python -m f1predict.weather` fetches rain and air temperature for each race window from
+  Open-Meteo and caches it in `src/f1predict/assets/weather.csv` (committed, so every deploy trains on the
+  same data). Features: rain, air temperature, and each driver's places gained in earlier wet races.
+  Without the cache, these are empty and the model ignores them.
+
 ## Why explanations
 
 Every prediction comes with its main factors: for each feature, how many places the driver's predicted
@@ -133,6 +161,11 @@ model did not train on.
 | CI: unit tests, train with `--fail-on-gate`, API tests | `.github/workflows/ci.yml` |
 | Scheduled retraining: weekly refresh → monitor → retrain → gate → commit | `.github/workflows/retrain.yml` |
 | Hot reload of a newly promoted model | `POST /api/admin/reload` |
+| Model comparison and one-click rollback: every champion, archived champion and challenger side by side on the same test races; promote or roll back with one click (old champion is archived, so it can be undone) | `src/f1predict/registry.py`, Model & MLOps tab, `GET /api/models`, `POST /api/models/{run_id}/promote` |
+| Challengers: train with chosen settings without promoting | `python -m f1predict.train --challenger`, `POST /api/models/challenger` |
+| Model switches are logged | `reports/model_events.jsonl` |
+
+Set `F1_ADMIN_TOKEN` to require an `X-Admin-Token` header for promote, rollback and challenger training.
 
 ## API
 
@@ -144,14 +177,20 @@ model did not train on.
 | POST | `/api/predict` | custom grid: `{"circuitId": "monza", "entries": [{"driverId", "constructorId", "grid"}]}` |
 | POST | `/api/evaluate` | score the model on an uploaded CSV (raw body) |
 | GET | `/api/sample-dataset` | example CSV in the upload format |
-| GET | `/api/simulate?year=&after_round=&n=` | championship odds from any point in a season |
+| GET | `/api/simulate?year=&after_round=&n=` | championship odds from any point in a season (`after_round=0` = pre-season) |
+| GET | `/api/upcoming` | races without results, incl. next season, and the projected grid |
+| POST | `/api/upcoming/{raceId}/prediction` | pre-qualifying prediction (optional `entries` to set your own grid) |
+| GET | `/api/models` | all model versions with test metrics |
+| POST | `/api/models/{run_id}/promote` | serve that model (rollback or promote) |
+| POST | `/api/models/challenger` | train a challenger: `{"learning_rate": 0.05, "max_depth": 4}` |
 | GET | `/api/model` | model card: params, test metrics, gate, feature importance |
 | GET | `/api/mlops/evaluation`, `/monitoring`, `/runs`, `/test-races`, `/prediction-log` | MLOps reports |
 
 ## Layout
 
 ```
-src/f1predict/   config, data, features, model, metrics, train, monitor, service
+src/f1predict/   config, data, features, model, metrics, train, monitor, service,
+                 registry (compare/rollback), simulate, explain, weather, upload, assets/ (calendar, weather cache)
 api/main.py      FastAPI app (also serves the frontend)
 frontend/        plain HTML/CSS/JS, no build step
 tests/           feature leakage tests, gate + PSI tests, API tests
@@ -160,5 +199,6 @@ notebooks/       the original exploration notebook
 
 ## Next ideas
 
-Sprint races and fastest-lap points; a separate retirement classifier; weather and tyre data via FastF1;
-normalising form features by field size (the 2026 grid grew to 22 cars, which the drift monitor flags).
+Sprint races and fastest-lap points; tyre compounds and long-run pace via FastF1/OpenF1 (not reachable from
+the build sandbox); normalising form features by field size (the 2026 grid grew to 22 cars, which the drift
+monitor flags).

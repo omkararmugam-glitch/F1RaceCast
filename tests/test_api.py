@@ -46,3 +46,15 @@ def test_dataset_upload_endpoint(client):
     r = client.post("/api/evaluate", content=sample.text, headers={"Content-Type": "text/csv"})
     assert r.status_code == 200 and r.json()["has_actual"]
     assert client.post("/api/evaluate", content="a,b\n1,2\n").status_code == 422
+
+
+def test_upcoming_and_models_endpoints(client):
+    up = client.get("/api/upcoming").json()
+    assert up["races"] and len(up["projected_grid"]) >= 18
+    rid = up["races"][0]["raceId"]
+    res = client.post(f"/api/upcoming/{rid}/prediction", json={}).json()
+    assert res["results"][0]["predicted_position"] == 1 and "retire_risk" in res["results"][0]
+    assert client.post("/api/upcoming/1/prediction", json={}).status_code == 404
+    m = client.get("/api/models").json()
+    assert m["versions"][0]["status"] == "champion"
+    assert client.post(f"/api/models/{m['versions'][0]['run_id']}/promote").status_code == 409

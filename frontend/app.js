@@ -34,6 +34,7 @@ function showTab(name) {
   if (name === "grid") initGrid();
   if (name === "data") initUpload();
   if (name === "sim") initSim();
+  if (name === "next") initNext();
 }
 $$(".tab").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
 
@@ -57,12 +58,12 @@ async function loadRounds(selectRound) {
   const races = await api(`/seasons/${$("#season").value}/races`);
   $("#rounds").innerHTML = races.map((r) => `<button class="round" data-round="${r.round}" title="${esc(r.circuit)} · ${r.date}">
       <b>R${r.round}</b><span>${esc(r.name)}</span></button>`).join("");
-  $$(".round").forEach((b) => b.onclick = () => loadRace(+b.dataset.round));
+  $$("#rounds .round").forEach((b) => b.onclick = () => loadRace(+b.dataset.round));
   await loadRace(selectRound ?? races[races.length - 1].round);
 }
 async function loadRace(rnd) {
-  $$(".round").forEach((b) => b.classList.toggle("on", +b.dataset.round === rnd));
-  const on = $(".round.on"), strip = $("#rounds");
+  $$("#rounds .round").forEach((b) => b.classList.toggle("on", +b.dataset.round === rnd));
+  const on = $("#rounds .round.on"), strip = $("#rounds");
   if (on) strip.scrollTo({ left: on.offsetLeft - strip.offsetLeft - strip.clientWidth / 2 + on.clientWidth / 2, behavior: "smooth" });
   try { race = await api(`/races/${$("#season").value}/${rnd}/prediction`); }
   catch (e) { return toast(e.message); }
@@ -146,6 +147,11 @@ function whyChips(fs, k = 2) {
 function whyTip(r) {
   return (r.factors || []).map((f) => `${f.effect > 0 ? "▲" : "▼"} ${esc(f.label)} <b>${f.effect > 0 ? "+" : "−"}${Math.abs(f.effect).toFixed(1)}</b>`).join("<br>") || "No factor moves this driver much from the grid";
 }
+function riskHTML(p) {
+  if (p == null) return "–";
+  const cls = p >= .2 ? "down" : p >= .12 ? "same" : "up";
+  return `<span class="chip ${cls}" title="chance of not finishing">${Math.round(p * 100)}%</span>`;
+}
 function chip(delta, invert = false) {
   if (!delta) return `<span class="chip same">–</span>`;
   const good = invert ? delta < 0 : delta > 0;
@@ -157,14 +163,14 @@ function renderTable() {
   const rows = [...race.results].sort((a, b) => sortBy === "act" && hasActual ? a.actual_position - b.actual_position : a.predicted_position - b.predicted_position);
   const maxErr = Math.max(...race.results.map((r) => Math.abs((r.actual_position ?? r.predicted_position) - r.predicted_position)), 1);
   $("#race-table").innerHTML = `<thead><tr><th class="num">Pred</th><th>Driver</th><th>Team</th><th class="num">Grid</th><th>vs grid</th>
-      <th class="num">Pred pts</th>${hasActual ? `<th class="num">Actual</th><th>Miss</th><th class="num">Actual pts</th>` : ""}<th>Why (main factors)</th></tr></thead><tbody>` +
+      <th class="num">Pred pts</th><th class="num" title="Chance of not finishing, from the retirement-risk model">Retire risk</th>${hasActual ? `<th class="num">Actual</th><th>Miss</th><th class="num">Actual pts</th>` : ""}<th>Why (main factors)</th></tr></thead><tbody>` +
     rows.map((r) => {
       const err = hasActual ? r.actual_position - r.predicted_position : 0;
       return `<tr data-d="${r.driverId}">
         <td class="num"><span class="pos ${r.predicted_position <= 3 ? "top" : ""}">${r.predicted_position}</span></td>
         <td><div class="drv"><span class="teambar" style="background:${teamColor(r.constructorId)}"></span><span class="code">${esc(r.code)}</span><span class="name">${esc(r.driver)}</span></div></td>
         <td class="muted">${esc(r.team)}</td><td class="num">${r.grid}</td><td>${chip(r.grid - r.predicted_position)}</td>
-        <td class="num pts">${r.predicted_points || "<span class='muted'>0</span>"}</td>
+        <td class="num pts">${r.predicted_points || "<span class='muted'>0</span>"}</td><td class="num">${riskHTML(r.retire_risk)}</td>
         ${hasActual ? `<td class="num"><span class="pos">${r.actual_position}</span></td>
         <td>${r.dnf ? '<span class="chip dnf">DNF</span>' : err === 0 ? '<span class="chip up">exact</span>' : `<span class="muted small">${err > 0 ? "+" : ""}${err}</span><span class="errbar" style="width:${Math.abs(err) / maxErr * 60}px"></span>`}</td>
         <td class="num pts">${r.actual_points || "<span class='muted'>0</span>"}</td>` : ""}<td>${whyChips(r.factors, 2)}</td></tr>`;
@@ -276,6 +282,7 @@ async function loadMlops() {
   const labels = { beats_grid_baseline: ["Beats the grid-only baseline", `${c.position_mae.toFixed(2)} vs ${b.position_mae.toFixed(2)}`],
     min_rank_correlation: ["Rank correlation at least 0.6", c.spearman.toFixed(2)],
     beats_grid_head_to_head: ["Beats the grid on head-to-head accuracy", `${pct(c.head_to_head_finishers_acc)} vs ${pct(b.head_to_head_finishers_acc)}`],
+    retirement_model_beats_base_rate: ["Retirement-risk model beats the average retirement rate", c.dnf_brier != null ? `Brier ${c.dnf_brier.toFixed(3)} vs ${c.dnf_brier_base_rate.toFixed(3)}` : ""],
     no_regression_vs_champion: ["No worse than the previous model", card.champion ? `${c.position_mae.toFixed(2)} vs ${card.champion.position_mae.toFixed(2)}` : ""] };
   $("#gate").innerHTML = Object.entries(card.gate.checks).map(([k, v]) => `<li><span class="ic ${v ? "y" : "n"}">${v ? "✓" : "✕"}</span>${labels[k]?.[0] || k}<small>${labels[k]?.[1] || ""}</small></li>`).join("");
   $("#gate-pill").textContent = card.gate.passed ? "promoted" : "blocked"; $("#gate-pill").className = `pill ${card.gate.passed ? "ok" : "bad"}`;
@@ -286,7 +293,9 @@ async function loadMlops() {
     drv_dnf10: "Retirement rate", experience: "Experience", round: "Round", street: "Street circuit",
     grid_frac: "Grid slot (share of field)", n_cars: "Field size", drv_gain10: "Places gained (last 10)", drv_rank: "Driver form rank in field",
     team_rank: "Team form rank in field", team_dnf10: "Team retirement rate", quali_gap: "Qualifying gap to pole",
-    teammate_quali_gap: "Qualifying gap to team-mate", grid_penalty: "Grid penalty" };
+    teammate_quali_gap: "Qualifying gap to team-mate", grid_penalty: "Grid penalty", fp_gap: "Practice pace",
+    teammate_fp_gap: "Practice gap to team-mate", fp_vs_quali: "Practice vs qualifying", circuit_stops: "Tyre wear at circuit (stops)",
+    team_pit5: "Team pit-stop speed", circuit_dnf: "Retirements at circuit", rain: "Rain", air_temp: "Air temperature", drv_wet_gain: "Driver in the wet" };
   $("#importance").innerHTML = imp.map(([k, v]) => `<div class="row"><span title="${k}">${NICE[k] || k}</span><div class="track"><div class="fill" style="width:${v / mx * 100}%"></div></div><span class="muted num">${v.toFixed(2)}</span></div>`).join("");
 
   if (mon.status) {
@@ -308,6 +317,11 @@ async function loadMlops() {
       <td class="num">${r.position_mae?.toFixed(3) ?? "–"}</td><td class="num muted">${r.baseline_mae?.toFixed(3) ?? "–"}</td>
       <td><span class="pill ${r.gate_passed ? "ok" : "bad"}">${r.gate_passed ? "pass" : "fail"}</span></td></tr>`).join("") + "</tbody>";
 
+  renderDnf(c);
+  $("#data-card").innerHTML = `<p><b>Tyre wear:</b> F1DB has every pit stop since 2014, so the model uses how many stops a circuit usually needs and how fast each team's pit stops are. Tyre compounds per stint are not in F1DB.</p>
+    <p><b>Weather:</b> ${c.rain_coverage ? `rain and air temperature from Open-Meteo for ${pct(c.rain_coverage)} of races.` : "the Open-Meteo fetcher is built in (<code>python -m f1predict.weather</code>), but no weather has been cached yet, so the model trains without it."} Upcoming races within 16 days get a live forecast.</p>`;
+  loadVersions();
+
   $("#pred-total").textContent = `${plog.total} logged`;
   $("#pred-log").innerHTML = `<thead><tr><th>When</th><th>Type</th><th>Request</th><th>Predicted top 3</th></tr></thead><tbody>` +
     (plog.recent.length ? plog.recent.slice(0, 8).map((p) => `<tr><td>${new Date(p.ts).toLocaleTimeString(undefined, { timeStyle: "short" })}</td><td>${p.kind}</td>
@@ -315,6 +329,40 @@ async function loadMlops() {
       : `<tr><td colspan="4" class="muted">No predictions yet.</td></tr>`) + "</tbody>";
 }
 
+
+function renderDnf(c) {
+  if (c.dnf_brier == null) { $("#dnf-card").innerHTML = `<p class="muted small">Retrain to evaluate the retirement-risk model.</p>`; return; }
+  const rows = [["Brier score (lower is better)", c.dnf_brier.toFixed(3), c.dnf_brier_base_rate.toFixed(3)], ["Log loss (lower is better)", c.dnf_log_loss.toFixed(3), c.dnf_log_loss_base_rate.toFixed(3)],
+    ["Ranking quality (AUC, 0.5 = coin flip)", c.dnf_auc.toFixed(2), "0.50"], ["Riskiest cars that did retire", pct(c.dnf_precision_at_k), pct(c.dnf_rate)]];
+  $("#dnf-card").innerHTML = `<table class="plain acc"><thead><tr><th></th><th class="num">Model</th><th class="num">Average rate</th></tr></thead><tbody>` +
+    rows.map(([l, m, b]) => `<tr><td>${l}</td><td class="num"><b>${m}</b></td><td class="num muted">${b}</td></tr>`).join("") + `</tbody></table>
+    <p class="muted small" style="margin-top:.6rem">${pct(c.dnf_rate)} of cars retired in the test races. Most retirements are crashes and failures nobody can see coming, so the model only modestly beats the average rate. It feeds the season simulator and the retire-risk column.</p>`;
+}
+
+async function loadVersions() {
+  let v; try { v = await api("/models"); } catch (e) { return toast(e.message); }
+  const M = (x, f) => x == null ? "–" : f(x);
+  $("#versions").innerHTML = `<thead><tr><th>Model</th><th>Status</th><th>Settings</th><th class="num">Head-to-head</th><th class="num">Position error</th><th class="num">Points yes/no</th><th class="num">Winner</th><th class="num">Retire AUC</th><th></th></tr></thead><tbody>` +
+    v.versions.map((r) => `<tr><td><b>v${r.model_version ?? "?"}</b> <span class="muted small">${r.run_id.slice(0, 8)} · ${r.created_at ? new Date(r.created_at).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : ""}</span></td>
+      <td><span class="pill ${r.status === "champion" ? "ok" : r.status === "challenger" ? "warn" : ""}">${r.status}</span></td>
+      <td class="muted small">${r.params ? `lr ${r.params.learning_rate}, depth ${r.params.max_depth}` : ""}</td>
+      <td class="num"><b>${M(r.metrics.head_to_head_finishers_acc, (x) => (x * 100).toFixed(1) + "%")}</b></td><td class="num">${M(r.metrics.position_mae, (x) => x.toFixed(3))}</td>
+      <td class="num">${M(r.metrics.points_finish_acc, pct)}</td><td class="num">${M(r.metrics.winner_hit, pct)}</td><td class="num">${M(r.metrics.dnf_auc, (x) => x.toFixed(2))}</td>
+      <td>${r.status === "champion" ? '<span class="muted small">serving</span>' : r.compatible ? `<button class="ghost" data-promote="${r.run_id}">${r.status === "archived" ? "Roll back to this" : "Make champion"}</button>` : '<span class="muted small" title="trained by older code with different features">older format</span>'}</td></tr>`).join("") + "</tbody>";
+  $("#versions-note").textContent = v.events.length ? `Last change: ${v.events[0].action} to ${v.events[0].run_id.slice(0, 8)} on ${new Date(v.events[0].at).toLocaleString()}. Every switch keeps the previous champion, so it can be undone the same way.`
+    : "All metrics are on the same held-out test races. Train a challenger to compare settings; switching keeps the previous champion, so it can be undone the same way.";
+  $$("[data-promote]").forEach((b) => b.onclick = async () => {
+    b.disabled = true; b.textContent = "Switching…";
+    try { await api(`/models/${b.dataset.promote}/promote`, { method: "POST" }); toast("Model switched. Reloading…"); setTimeout(() => location.reload(), 900); }
+    catch (e) { toast(e.message); b.disabled = false; }
+  });
+  $("#ch-train").onclick = async () => {
+    const b = $("#ch-train"); b.disabled = true; b.textContent = "Training (about 30 s)…";
+    try { await api("/models/challenger", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ learning_rate: +$("#ch-lr").value, max_depth: +$("#ch-depth").value }) }); toast("Challenger trained"); loadVersions(); }
+    catch (e) { toast(e.message); }
+    finally { b.disabled = false; b.textContent = "Train a challenger"; }
+  };
+}
 
 /* accuracy-style view of the same predictions, model vs grid-only */
 const ACC = [["head_to_head_acc", "Head-to-head", "pick which of two drivers finishes ahead"],
@@ -434,21 +482,58 @@ function renderUploadTable(r) {
 }
 
 /* =====================================================================
+   NEXT RACES (upcoming, next season from the announced calendar)
+   ===================================================================== */
+let nextReady = false, upcomingRaces = [];
+async function initNext() {
+  if (nextReady) return; nextReady = true;
+  try { upcomingRaces = (await api("/upcoming")).races; } catch (e) { nextReady = false; return toast(e.message); }
+  if (!upcomingRaces.length) { $("#next-title").textContent = "No upcoming races in the calendar"; return; }
+  $("#next-rounds").innerHTML = upcomingRaces.map((r, i) => `<button class="round ${i ? "" : "on"}" data-id="${r.raceId}" title="${esc(r.name)} · ${r.date}"><b>${r.year === upcomingRaces[0].year ? "" : `${String(r.year).slice(2)}·`}R${r.round}</b><span>${esc(r.name.slice(0, 12))}</span></button>`).join("");
+  $$("#next-rounds .round").forEach((b) => b.onclick = () => { $$("#next-rounds .round").forEach((x) => x.classList.toggle("on", x === b)); loadNext(+b.dataset.id); });
+  loadNext(upcomingRaces[0].raceId);
+}
+async function loadNext(id) {
+  $("#next-title").textContent = "Predicting…";
+  let d; try { d = await api(`/upcoming/${id}/prediction`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }); } catch (e) { return toast(e.message); }
+  const rs = d.results;
+  $("#next-eyebrow").textContent = `${d.year} · Round ${d.round} · ${new Date(d.date).toLocaleDateString(undefined, { dateStyle: "long" })}`;
+  $("#next-title").textContent = `${d.name} Grand Prix`;
+  const wx = d.weather ? `${d.weather.rain > 0.5 ? "🌧" : "☀"} forecast ${d.weather.air_temp ?? "?"}°C, ${d.weather.rain ?? 0} mm rain` : "no forecast yet (Open-Meteo covers 16 days ahead)";
+  $("#next-meta").innerHTML = `<span>${esc(d.circuit)}</span><span>${esc(wx)}</span><span>calendar: ${esc(d.source)}</span>`;
+  $("#next-kpis").innerHTML = mini("Predicted winner", esc(rs[0].code)) + mini("Avg retire risk", pct(rs.reduce((a, r) => a + r.retire_risk, 0) / rs.length)) +
+    mini("Days to go", Math.max(0, Math.ceil((new Date(d.date) - new Date()) / 864e5)));
+  $("#next-note").textContent = `This is a pre-qualifying forecast: the grid is projected from each driver's last 5 starts. ${d.lineup_note}`;
+  $("#next-podium").innerHTML = podiumHTML("Predicted podium", rs, "predicted_position");
+  const risky = [...rs].sort((a, b) => b.retire_risk - a.retire_risk).slice(0, 6), mx = Math.max(...risky.map((r) => r.retire_risk));
+  $("#next-risk").innerHTML = risky.map((r) => `<div class="odds-row"><span class="drv"><span class="teambar" style="background:${teamColor(r.constructorId)};height:20px"></span><b>${esc(r.code)}</b><span class="muted small">${esc(r.team)}</span></span>
+    <div class="track"><div class="fill" style="width:${r.retire_risk / mx * 100}%;background:${teamColor(r.constructorId)}"></div></div><b class="num">${pct(r.retire_risk)}</b></div>`).join("");
+  $("#next-table").innerHTML = `<thead><tr><th class="num">Pred</th><th>Driver</th><th>Team</th><th class="num">Projected grid</th><th>vs grid</th><th class="num">Pred pts</th><th class="num">Retire risk</th><th>Why (main factors)</th></tr></thead><tbody>` +
+    rs.map((r) => `<tr><td class="num"><span class="pos ${r.predicted_position <= 3 ? "top" : ""}">${r.predicted_position}</span></td>
+      <td><div class="drv"><span class="teambar" style="background:${teamColor(r.constructorId)}"></span><span class="code">${esc(r.code)}</span><span class="name">${esc(r.driver)}</span></div></td>
+      <td class="muted">${esc(r.team)}</td><td class="num">${r.grid}</td><td>${chip(r.grid - r.predicted_position)}</td>
+      <td class="num pts">${r.predicted_points || "<span class='muted'>0</span>"}</td><td class="num">${riskHTML(r.retire_risk)}</td><td>${whyChips(r.factors, 2)}</td></tr>`).join("") + "</tbody>";
+}
+
+/* =====================================================================
    SEASON SIMULATOR
    ===================================================================== */
 let simReady = false;
 async function initSim() {
   if (simReady) return; simReady = true;
   const seasons = await api("/seasons");
-  $("#sim-season").innerHTML = seasons.map((y) => `<option>${y}</option>`).join("");
+  let up = []; try { up = (await api("/upcoming")).races; } catch {}
+  const future = [...new Set(up.map((x) => x.year))].filter((y) => !seasons.includes(y));
+  $("#sim-season").innerHTML = [...future.sort((a, b) => b - a), ...seasons].map((y) => `<option>${y}</option>`).join("");
   const setRounds = async () => {
-    const races = await api(`/seasons/${$("#sim-season").value}/races`);
-    const r = $("#sim-round"); r.max = races.length; r.value = Math.max(1, Math.round(races.length / 2));
+    const y = +$("#sim-season").value;
+    const races = future.includes(y) ? [] : await api(`/seasons/${y}/races`);
+    const r = $("#sim-round"); r.max = races.length; r.value = races.length ? Math.max(1, Math.round(races.length / 2)) : 0;
     r.dataset.names = JSON.stringify(Object.fromEntries(races.map((x) => [x.round, x.name])));
     showRound();
   };
   const showRound = () => { const r = $("#sim-round"), names = JSON.parse(r.dataset.names || "{}");
-    $("#sim-round-label").textContent = `after round ${r.value} of ${r.max}${names[r.value] ? ` (${names[r.value]})` : ""}`; };
+    $("#sim-round-label").textContent = +r.value === 0 ? "before the season starts (pre-season odds)" : `after round ${r.value} of ${r.max}${names[r.value] ? ` (${names[r.value]})` : ""}`; };
   $("#sim-season").onchange = setRounds; $("#sim-round").oninput = showRound;
   $("#sim-run").onclick = runSim;
   await setRounds(); runSim();
@@ -462,7 +547,7 @@ async function runSim() {
 }
 function renderSimResult(s) {
   const ds = s.drivers, top = ds.filter((d) => d.p_champion >= 0.001 || d.p_top3 >= 0.05).slice(0, 8);
-  $("#sim-head").innerHTML = `<div class="hero-main"><div class="eyebrow">${s.year} · after round ${s.after_round} · ${s.rounds_left} races left · ${s.n_sims.toLocaleString()} simulated seasons</div>
+  $("#sim-head").innerHTML = `<div class="hero-main"><div class="eyebrow">${s.year} · ${s.after_round ? `after round ${s.after_round}` : "pre-season"} · ${s.rounds_left} races left · ${s.n_sims.toLocaleString()} simulated seasons</div>
     <h1>${ds[0].p_champion >= .5 ? `${esc(ds[0].driver)} is the favourite` : "Open title fight"}</h1>
     <div class="hero-meta"><span>${pct(ds[0].p_champion)} title chance for ${esc(ds[0].code)}</span>${ds[1] ? `<span>${esc(ds[1].code)} ${pct(ds[1].p_champion)}</span>` : ""}${ds[2] ? `<span>${esc(ds[2].code)} ${pct(ds[2].p_champion)}</span>` : ""}</div></div>`;
   const mx = Math.max(...top.map((d) => d.p_champion), .01);
@@ -477,7 +562,7 @@ function renderSimResult(s) {
       <td class="num"><b>${d.p_champion < .001 ? "–" : pct(d.p_champion)}</b></td><td class="num">${d.p_top3 < .001 ? "–" : pct(d.p_top3)}</td><td class="num">${d.expected_wins.toFixed(1)}</td></tr>`).join("") + "</tbody>";
   $("#sim-actual").innerHTML = s.actual_final ? `<div class="card-head"><h3>What actually happened</h3><span class="hint">final ${s.year} standings</span></div>` +
     s.actual_final.slice(0, 5).map((a) => `<div class="surprise"><span class="pos ${a.position === 1 ? "top" : ""}">${a.position}</span><b style="width:auto">${esc(a.driver)}</b><span class="muted small" style="margin-left:auto">${a.points} pts</span></div>`).join("") +
-    `<p class="muted small" style="margin-top:.6rem">Back-tested on every season since 2014 from one third, half and two thirds of the way through, the simulator's favourite became champion 72% of the time.</p>` : `<p class="muted small">Season not finished in the data yet.</p>`;
+    `<p class="muted small" style="margin-top:.6rem">Back-tested on every season since 2014 from one third, half and two thirds of the way through, the simulator's favourite became champion 72% of the time.</p>` : `<p class="muted small">Season not finished in the data yet.${s.after_round ? "" : " Pre-season odds use last season's line-up; driver moves for the new season are not in the data yet."}</p>`;
 }
 
 /* =====================================================================
@@ -492,5 +577,5 @@ function renderSimResult(s) {
   } catch (e) { st.classList.add("down"); $(".txt", st).textContent = "Model offline"; toast(e.message); return; }
   await loadSeasons();
   const want = location.hash.slice(1);
-  if (["grid", "mlops", "data", "sim"].includes(want)) showTab(want);
+  if (["grid", "mlops", "data", "sim", "next"].includes(want)) showTab(want);
 })();

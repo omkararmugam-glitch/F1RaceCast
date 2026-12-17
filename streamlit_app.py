@@ -24,7 +24,8 @@ import f1predict  # noqa: E402
 
 PKG = ROOT / "src" / "f1predict"
 # Reload order: each module after the modules it imports.
-MODULES = ["config", "data", "features", "metrics", "model", "train", "monitor", "upload", "service"]
+MODULES = ["config", "weather", "data", "features", "metrics", "model", "train", "registry", "monitor", "explain",
+           "simulate", "upload", "service"]
 
 st.set_page_config(page_title="F1 Race Predictor", page_icon="🏁", layout="wide")
 
@@ -48,7 +49,7 @@ div[data-testid="stMetricValue"] {font-weight: 800;}
 def code_version() -> str:
     """Hash of the f1predict source. A new deploy changes it, which rebuilds the cached predictor."""
     h = hashlib.sha256()
-    for f in sorted(PKG.glob("*.py")):
+    for f in sorted(PKG.glob("*.py")) + sorted(PKG.glob("assets/*.csv")):
         h.update(f.read_bytes())
     return h.hexdigest()[:12]
 
@@ -144,7 +145,7 @@ card = p.model_card()
 
 with st.sidebar:
     st.markdown("## 🏁 F1 Race Predictor")
-    page = st.radio("View", ["Race predictions", "Grid builder", "Season simulator", "Test a dataset", "Model & MLOps"], label_visibility="collapsed")
+    page = st.radio("View", ["Race predictions", "Next races", "Grid builder", "Season simulator", "Test a dataset", "Model & MLOps"], label_visibility="collapsed")
     st.caption(f"Model v{card.get('model_version', '?')} · data through {card['data']['latest_year']} round {card['data']['latest_round']}")
     st.caption("Predicts each driver's finishing position and points once the starting grid is known. "
                "Data: [F1DB](https://github.com/f1db/f1db).")
@@ -189,10 +190,11 @@ if page == "Race predictions":
 
     df = pd.DataFrame(rows)
     table = pd.DataFrame({"Pred": df.predicted_position, "Driver": df.driver, "Team": df.team, "Grid": df.grid,
-                          "vs grid": [arrow(g - pp) for g, pp in zip(df.grid, df.predicted_position)], "Pred pts": df.predicted_points})
+                          "vs grid": [arrow(g - pp) for g, pp in zip(df.grid, df.predicted_position)], "Pred pts": df.predicted_points,
+                          "Retire risk": [f"{x:.0%}" for x in df.retire_risk]})
     if has_actual:
         table["Actual"] = df.actual_position
-        table["Miss"] = ["DNF" if r["dnf"] else (r["actual_position"] - r["predicted_position"]) for r in rows]
+        table["Miss"] = ["DNF" if r["dnf"] else f"{r['actual_position'] - r['predicted_position']:+d}" for r in rows]
         table["Actual pts"] = df.actual_points
     table["Why (main factors)"] = [why(r.get("factors")) for r in rows]
     st.dataframe(table, hide_index=True, width="stretch", height=36 * (len(table) + 1))
@@ -202,6 +204,45 @@ if page == "Race predictions":
     st.caption(f"{r['driver']} starts P{r['grid']} and is expected to finish around P{r['expected_finish']:.1f}. "
                "Each bar: how many places this factor is worth compared with a typical value for this race.")
     why_chart(r)
+
+# ------------------------------------------------------------------ next races
+elif page == "Next races":
+    up = p.upcoming()
+    if not up:
+        st.info("No upcoming races in the calendar.")
+        st.stop()
+    labels = {f"{r['year']} R{r['round']} · {r['name']} · {r['date']}": r["raceId"] for r in up}
+    pick = st.selectbox("Upcoming race", list(labels))
+    with st.spinner("Predicting…"):
+        d = p.predict_upcoming(labels[pick])
+    rows = d["results"]
+    st.markdown(f"<div style='color:#e10600;font-weight:700;letter-spacing:.12em;font-size:.75rem'>{d['year']} · ROUND {d['round']} · {d['date']}</div>"
+                f"<h1 style='margin:0'>{d['name']} Grand Prix</h1><div style='opacity:.7'>{d['circuit']} · calendar: {d['source']}</div>",
+                unsafe_allow_html=True)
+    w = d.get("weather")
+    k = st.columns(3)
+    k[0].metric("Predicted winner", rows[0]["driver"])
+    k[1].metric("Average retirement risk", f"{np.mean([r['retire_risk'] for r in rows]):.0%}")
+    k[2].metric("Weather", f"{w['air_temp']}°C, {w['rain']} mm" if w else "no forecast yet",
+                help="Open-Meteo forecast for the race window; available from about 16 days before the race")
+    st.info(f"Pre-qualifying forecast: the grid is projected from each driver's last 5 starts. {d['lineup_note']}", icon="ℹ️")
+    left, right = st.columns([2, 3])
+    with left:
+        st.markdown(podium_html("Predicted podium", rows, "predicted_position"), unsafe_allow_html=True)
+    with right:
+        risk = pd.DataFrame(rows).sort_values("retire_risk", ascending=False).head(6)
+        teams = sorted(risk.constructorId.unique())
+        st.markdown("##### Biggest retirement risks")
+        st.altair_chart(alt.Chart(risk).mark_bar(cornerRadiusEnd=4).encode(
+            y=alt.Y("code:N", sort="-x", title=None), x=alt.X("retire_risk:Q", title="Chance of not finishing", axis=alt.Axis(format="%")),
+            color=alt.Color("constructorId:N", scale=alt.Scale(domain=teams, range=[color(t) for t in teams]), legend=None),
+            tooltip=["driver", "team", alt.Tooltip("retire_risk", format=".0%")]).properties(height=220), width="stretch")
+    df = pd.DataFrame(rows)
+    st.dataframe(pd.DataFrame({"Pred": df.predicted_position, "Driver": df.driver, "Team": df.team, "Projected grid": df.grid,
+                               "vs grid": [arrow(g - pp) for g, pp in zip(df.grid, df.predicted_position)],
+                               "Pred pts": df.predicted_points, "Retire risk": [f"{x:.0%}" for x in df.retire_risk],
+                               "Why (main factors)": [why(r.get("factors")) for r in rows]}),
+                 hide_index=True, width="stretch", height=36 * (len(df) + 1))
 
 # ------------------------------------------------------------------ grid builder
 elif page == "Grid builder":
@@ -266,12 +307,19 @@ elif page == "Season simulator":
                "the model's expected finish for every driver, race-day randomness, retirement risk, and season-long form swings. "
                "Only data up to that round is used. Race points only (no sprints or bonus points).")
     c1, c2, c3 = st.columns([1, 3, 1])
-    year = c1.selectbox("Season", p.seasons())
-    races = p.races(year)
-    rnd = c2.slider("Start after round", 1, len(races), max(1, len(races) // 2),
-                    format="%d", help="the standings after this round are the starting point")
+    known = p.seasons()
+    future = sorted({r["year"] for r in p.upcoming()} - set(known), reverse=True)
+    year = c1.selectbox("Season", future + known)
+    races = p.races(year) if year in known else []
+    if races:
+        rnd = c2.slider("Start after round (0 = before the season)", 0, len(races), max(1, len(races) // 2),
+                        format="%d", help="the standings after this round are the starting point")
+    else:
+        rnd = 0
+        c2.caption("Next season: pre-season odds from the announced calendar")
     n = c3.selectbox("Simulations", [1000, 2000, 5000], index=1)
-    st.caption(f"After round {rnd}: {races[rnd - 1]['name']}")
+    st.caption(f"After round {rnd}: {races[rnd - 1]['name']}" if rnd else
+               "Before the season: last season's line-up, nobody has points yet. Driver moves for the new season are not in the data.")
     with st.spinner("Simulating…"):
         s = p.simulate(year, rnd, n)
     ds = pd.DataFrame(s["drivers"])
@@ -418,6 +466,8 @@ else:
     with l:
         st.markdown("##### Promotion gate")
         names = {"beats_grid_baseline": "Beats the grid-only baseline", "min_rank_correlation": "Rank correlation at least 0.6",
+                 "beats_grid_head_to_head": "Beats the grid on head-to-head accuracy",
+                 "retirement_model_beats_base_rate": "Retirement-risk model beats the average retirement rate",
                  "no_regression_vs_champion": "No worse than the previous model"}
         for key, ok in card["gate"]["checks"].items():
             st.markdown(f"{'✅' if ok else '❌'} {names.get(key, key)}")
@@ -435,5 +485,57 @@ else:
                 y=alt.Y("feature:N", sort="-x", title=None), x=alt.X("psi:Q", title="PSI (0.1 watch, 0.25 alert)"),
                 color=alt.Color("status:N", scale=alt.Scale(domain=["ok", "warn", "alert"], range=["#22c55e", "#f59e0b", "#ef4444"]), legend=None),
                 tooltip=["feature", alt.Tooltip("psi", format=".3f"), "ref_mean", "cur_mean"]).properties(height=300), width="stretch")
+    st.markdown("##### Retirement-risk model")
+    if "dnf_brier" in c:
+        st.dataframe(pd.DataFrame([
+            {"Measure": "Brier score (lower is better)", "Model": f"{c['dnf_brier']:.3f}", "Average rate": f"{c['dnf_brier_base_rate']:.3f}"},
+            {"Measure": "Log loss (lower is better)", "Model": f"{c['dnf_log_loss']:.3f}", "Average rate": f"{c['dnf_log_loss_base_rate']:.3f}"},
+            {"Measure": "Ranking quality (AUC, 0.5 = coin flip)", "Model": f"{c['dnf_auc']:.2f}", "Average rate": "0.50"},
+            {"Measure": "Riskiest cars that did retire", "Model": f"{c['dnf_precision_at_k']:.0%}", "Average rate": f"{c['dnf_rate']:.0%}"}]),
+            hide_index=True, width="stretch")
+        st.caption("Most retirements are crashes and failures nobody can see coming, so it only modestly beats the average rate. "
+                   "It feeds the season simulator and the retire-risk column.")
+    st.caption("**Tyre wear:** every pit stop since 2014 (F1DB) gives how many stops a circuit needs and how fast each team's stops are. "
+               "Tyre compounds per stint are not in F1DB. **Weather:** "
+               + (f"rain and temperature from Open-Meteo for {c['rain_coverage']:.0%} of races." if c.get("rain_coverage") else
+                  "the Open-Meteo fetcher is built in, but no weather is cached yet, so the model trains without it.")
+               + " Upcoming races within 16 days get a live forecast.")
+
+    st.markdown("##### Compare models & roll back")
+    reg = mods["registry"]
+    vs = reg.versions()
+    st.dataframe(pd.DataFrame([{"Model": f"v{v['model_version'] or '?'} · {v['run_id'][:8]}", "Status": v["status"],
+                                "Settings": f"lr {v['params']['learning_rate']}, depth {v['params']['max_depth']}" if v["params"] else "",
+                                "Head-to-head": v["metrics"]["head_to_head_finishers_acc"], "Position error": v["metrics"]["position_mae"],
+                                "Points yes/no": v["metrics"]["points_finish_acc"], "Winner": v["metrics"]["winner_hit"],
+                                "Retire AUC": v["metrics"]["dnf_auc"], "Can serve": v["compatible"], "Trained": (v["created_at"] or "")[:16]}
+                               for v in vs]), hide_index=True, width="stretch")
+    a, b2 = st.columns(2)
+    with a:
+        others = [v for v in vs if v["status"] != "champion" and v["compatible"]]
+        if others:
+            choice = st.selectbox("Serve another model", [f"v{v['model_version'] or '?'} · {v['run_id'][:8]} ({v['status']})" for v in others])
+            target = others[[f"v{v['model_version'] or '?'} · {v['run_id'][:8]} ({v['status']})" for v in others].index(choice)]
+            if st.button("Roll back / promote", type="primary"):
+                try:
+                    p.promote(target["run_id"])
+                    st.success(f"Now serving {target['run_id'][:8]}. The previous champion is archived, so you can switch back the same way.")
+                    st.rerun()
+                except reg.RegistryError as exc:
+                    st.error(str(exc))
+        else:
+            st.caption("Only one model so far. Train a challenger to compare settings side by side.")
+    with b2:
+        x, y_ = st.columns(2)
+        lr = x.selectbox("Learning rate", [0.03, 0.05, 0.1], index=1)
+        depth = y_.selectbox("Depth", [3, 4, 6], index=1)
+        if st.button("Train a challenger"):
+            with st.spinner("Training (about 30 seconds)…"):
+                mods["train"].run(params={"learning_rate": lr, "max_depth": depth}, promote="never")
+            st.rerun()
+    ev = reg.events(5)
+    if ev:
+        st.caption("Recent switches: " + "; ".join(f"{e['action']} to {e['run_id'][:8]} ({e['at'][:16]})" for e in ev))
+
     with st.expander("Model card (raw)"):
         st.code(json.dumps({k: card[k] for k in ("run_id", "params", "test_seasons", "candidate", "baseline", "gate")}, indent=2), language="json")

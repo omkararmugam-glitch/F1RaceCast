@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pandas as pd
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -63,6 +63,20 @@ class Entry(BaseModel):
 class CustomRace(BaseModel):
     circuitId: str
     entries: list[Entry] = Field(min_length=2, max_length=30)
+
+
+class UpcomingRace(BaseModel):
+    entries: list[Entry] | None = Field(default=None, min_length=2, max_length=30)
+
+
+class Challenger(BaseModel):
+    learning_rate: float = Field(0.05, gt=0, le=0.5)
+    max_depth: int = Field(3, ge=2, le=8)
+
+
+def check_admin(token: str | None):
+    if config.ADMIN_TOKEN and token != config.ADMIN_TOKEN:
+        raise HTTPException(403, "admin token required (X-Admin-Token header)")
 
 
 # ---------------- endpoints ----------------
@@ -147,6 +161,50 @@ def simulate_season(year: int, after_round: int, n: int = 2000):
         return predictor().simulate(year, after_round, n)
     except SimError as exc:
         raise HTTPException(422, str(exc))
+
+
+@app.get("/api/upcoming")
+def upcoming():
+    """Races without results yet, including next season from the announced calendar."""
+    p = predictor()
+    return {"races": p.upcoming(), "projected_grid": p.projected_grid()}
+
+
+@app.post("/api/upcoming/{race_id}/prediction")
+def upcoming_prediction(race_id: int, body: UpcomingRace | None = None):
+    entries = [e.model_dump() for e in body.entries] if body and body.entries else None
+    try:
+        res = predictor().predict_upcoming(race_id, entries)
+    except KeyError as exc:
+        raise HTTPException(404, str(exc))
+    log_prediction("upcoming", {"raceId": race_id}, res)
+    return res
+
+
+@app.get("/api/models")
+def models():
+    """Every served or challenger model with its held-out test metrics, for side-by-side comparison."""
+    return predictor().models()
+
+
+@app.post("/api/models/{run_id}/promote")
+def promote_model(run_id: str, x_admin_token: str | None = Header(default=None)):
+    """One-click rollback / promotion: serve this model. The previous champion is archived."""
+    check_admin(x_admin_token)
+    from f1predict.registry import RegistryError
+    try:
+        return predictor().promote(run_id)
+    except RegistryError as exc:
+        raise HTTPException(409, str(exc))
+
+
+@app.post("/api/models/challenger")
+def train_challenger(body: Challenger, x_admin_token: str | None = Header(default=None)):
+    """Train a challenger with the given settings and keep it for comparison (not promoted)."""
+    check_admin(x_admin_token)
+    from f1predict import train
+    r = train.run(params=body.model_dump(), promote="never")
+    return {"run_id": r["run_id"], "candidate": r["candidate"], "gate": r["gate"]}
 
 
 @app.get("/api/mlops/evaluation")

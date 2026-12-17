@@ -11,7 +11,8 @@ import pandas as pd
 from . import config
 
 FILL = {"drv_form5": 15, "drv_pts5": 0, "drv_dnf10": 0.15, "team_form5": 15, "team_pts5": 0, "team_dnf10": 0.15,
-        "drv_circuit": 15, "champ_pos": 20, "teammate_gap": 0, "drv_gain10": 0}
+        "drv_circuit": 15, "champ_pos": 20, "teammate_gap": 0, "drv_gain10": 0,
+        "circuit_stops": 2.0, "team_pit5": 1.0, "circuit_dnf": 0.15}
 
 
 # Teams that were renamed keep their form across the rename (same factory, same people).
@@ -43,6 +44,24 @@ def build(history: pd.DataFrame, standings: pd.DataFrame, prior_starts: pd.Serie
     t["team_pts5"] = tg.tp.apply(lambda s: _lagged_roll(s, 5))
     t["team_dnf10"] = tg.td.apply(lambda s: _lagged_roll(s, 10))
     df = df.merge(t[["team_key", "raceId", "team_form5", "team_pts5", "team_dnf10"]], on=["team_key", "raceId"], how="left")
+
+    # race-level history: tyre wear (pit stops per car) and retirements at this circuit, team pit-crew speed
+    r = (df.groupby(["raceId", "date", "circuitId"], as_index=False)
+           .agg(stops=("n_stops", "mean"), dnf_rate=("dnf", "mean")).sort_values("date"))
+    rc = r.groupby("circuitId", group_keys=False)
+    r["circuit_stops"] = rc.stops.apply(lambda s: s.shift(1).expanding().mean())
+    r["circuit_dnf"] = rc.dnf_rate.apply(lambda s: s.shift(1).expanding().mean())
+    df = df.merge(r[["raceId", "circuit_stops", "circuit_dnf"]], on="raceId", how="left")
+    rel = (df.pit_ms / df.groupby("raceId").pit_ms.transform("median")).clip(0.8, 1.5)
+    tp = df.assign(rel=rel).groupby(["team_key", "raceId", "date"], as_index=False).rel.median().sort_values("date")
+    tp["team_pit5"] = tp.groupby("team_key", group_keys=False).rel.apply(
+        lambda s: s.shift(1).rolling(5, min_periods=1).mean())
+    df = df.merge(tp[["team_key", "raceId", "team_pit5"]], on=["team_key", "raceId"], how="left")
+    # wet-weather skill: places gained in earlier wet races (NaN until weather is known)
+    wet = df.rain > config.WET_RACE_MM
+    df["drv_wet_gain"] = (df.assign(gw=df.gained.where(wet)).sort_values("date").groupby("driverId", group_keys=False)
+                            .gw.apply(lambda s: s.shift(1).expanding().mean()))
+    df.loc[df.rain.isna(), "drv_wet_gain"] = np.nan
 
     df = df.sort_values("date")
     df["drv_circuit"] = df.groupby(["driverId", "circuitId"]).finish.transform(lambda s: s.shift(1).expanding().mean())

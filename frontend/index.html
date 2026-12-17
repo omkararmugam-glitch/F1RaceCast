@@ -15,6 +15,7 @@
   </div>
   <nav class="tabs" role="tablist">
     <button class="tab active" data-tab="race" role="tab">Race</button>
+    <button class="tab" data-tab="next" role="tab">Next races</button>
     <button class="tab" data-tab="grid" role="tab">Grid builder</button>
     <button class="tab" data-tab="sim" role="tab">Season simulator</button>
     <button class="tab" data-tab="data" role="tab">Test a dataset</button>
@@ -64,6 +65,20 @@
     </div>
   </section>
 
+  <!-- ============ NEXT RACES ============ -->
+  <section id="tab-next" class="panel">
+    <div class="picker"><div id="next-rounds" class="rounds" role="listbox" aria-label="Upcoming race"></div></div>
+    <div class="hero" id="next-hero"><div class="hero-main"><div class="eyebrow" id="next-eyebrow">&nbsp;</div><h1 id="next-title">Loading…</h1>
+      <div class="hero-meta" id="next-meta"></div></div><div class="hero-kpis" id="next-kpis"></div></div>
+    <div id="next-note" class="note"></div>
+    <div class="grid-2">
+      <div class="card"><div class="card-head"><h3>Podium</h3><span class="hint">pre-qualifying forecast</span></div><div id="next-podium" class="podiums single"></div></div>
+      <div class="card"><div class="card-head"><h3>Biggest retirement risks</h3><span class="hint">chance of not finishing</span></div><div id="next-risk" class="odds"></div></div>
+    </div>
+    <div class="card flush"><div class="card-head pad"><h3>Predicted result</h3><span class="hint">grid projected from each driver's last 5 starting slots</span></div>
+      <div class="table-wrap"><table id="next-table" class="results"></table></div></div>
+  </section>
+
   <!-- ============ GRID BUILDER ============ -->
   <section id="tab-grid" class="panel">
     <div class="hero slim">
@@ -97,7 +112,7 @@
   <section id="tab-sim" class="panel">
     <div class="card sim-controls">
       <label class="field">Season <select id="sim-season"></select></label>
-      <label class="field grow">Start from <input id="sim-round" type="range" min="1" max="24" value="12"><span id="sim-round-label" class="muted small"></span></label>
+      <label class="field grow">Start from <input id="sim-round" type="range" min="0" max="24" value="12"><span id="sim-round-label" class="muted small"></span></label>
       <label class="field">Simulations <select id="sim-n"><option>1000</option><option selected>2000</option><option>5000</option></select></label>
       <button id="sim-run" class="primary">Run simulation</button>
     </div>
@@ -197,6 +212,20 @@
         <p id="mon-rec" class="muted small"></p>
         <div id="drift" class="drift"></div>
       </div>
+    </div>
+
+    <div class="card flush">
+      <div class="card-head pad"><h3>Compare models &amp; roll back</h3>
+        <div class="btn-row"><label class="field" style="margin:0">Learning rate <select id="ch-lr"><option>0.03</option><option selected>0.05</option><option>0.1</option></select></label>
+          <label class="field" style="margin:0">Depth <select id="ch-depth"><option>3</option><option selected>4</option><option>6</option></select></label>
+          <button id="ch-train" class="ghost">Train a challenger</button></div></div>
+      <div class="table-wrap"><table id="versions" class="plain"></table></div>
+      <p class="muted small" id="versions-note" style="padding:0 1.1rem 1rem"></p>
+    </div>
+
+    <div class="grid-2">
+      <div class="card"><div class="card-head"><h3>Retirement-risk model</h3><span class="hint">logistic regression · held-out races</span></div><div id="dnf-card"></div></div>
+      <div class="card"><div class="card-head"><h3>Weather &amp; tyre data</h3></div><div id="data-card" class="small"></div></div>
     </div>
 
     <div class="grid-2">
