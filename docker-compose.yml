@@ -1,0 +1,12 @@
+# The project folder is mounted at /app in both services, so training runs, the MLflow
+# database and the served model are shared:  docker compose run --rm api python -m f1predict.train
+services:
+  api:
+    build: .
+    ports: ["8000:8000"]
+    volumes: [".:/app"]
+  mlflow:
+    build: .
+    command: mlflow ui --host 0.0.0.0 --port 5000 --backend-store-uri sqlite:////app/mlflow.db
+    ports: ["5000:5000"]
+    volumes: [".:/app"]

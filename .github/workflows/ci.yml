@@ -1,0 +1,22 @@
+name: ci
+on:
+  push:
+  pull_request:
+
+jobs:
+  test-and-evaluate:
+    runs-on: ubuntu-latest
+    env: { PYTHONPATH: "src:." }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13", cache: pip }
+      - run: pip install -r requirements-dev.txt
+      - name: Unit tests
+        run: pytest -q tests/test_features.py tests/test_gate_and_monitor.py
+      - name: Train and evaluate (fails the build if the evaluation gate fails)
+        run: python -m f1predict.train --fail-on-gate
+      - name: API tests against the trained model
+        run: pytest -q tests/test_api.py
+      - uses: actions/upload-artifact@v4
+        with: { name: evaluation-report, path: reports/ }

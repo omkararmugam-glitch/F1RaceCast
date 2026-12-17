@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>F1 Race Predictor</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><path d='M4 22 L14 10 H28 L18 22Z' fill='%23e10600'/></svg>">
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg viewBox="0 0 48 16" class="logo" aria-hidden="true"><path d="M0 16 L10 0 H48 L44 6 H14 L8 16Z" /><path d="M16 16 L22 8 H40 L37 12 H24 L21 16Z" /></svg>
+    <span>Race Predictor</span>
+  </div>
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-tab="race" role="tab">Race</button>
+    <button class="tab" data-tab="grid" role="tab">Grid builder</button>
+    <button class="tab" data-tab="mlops" role="tab">Model &amp; MLOps</button>
+  </nav>
+  <div class="topbar-right">
+    <span id="model-status" class="status"><span class="dot"></span><span class="txt">connecting…</span></span>
+    <button id="theme" class="icon-btn" title="Switch light / dark" aria-label="Switch theme">◐</button>
+  </div>
+</header>
+
+<main>
+  <!-- ============ RACE ============ -->
+  <section id="tab-race" class="panel active">
+    <div class="picker">
+      <select id="season" aria-label="Season"></select>
+      <div id="rounds" class="rounds" role="listbox" aria-label="Race"></div>
+    </div>
+
+    <div class="hero" id="race-hero">
+      <div class="hero-main">
+        <div class="eyebrow" id="hero-eyebrow">&nbsp;</div>
+        <h1 id="hero-title" class="skeleton-text">Loading race…</h1>
+        <div class="hero-meta" id="hero-meta"></div>
+      </div>
+      <div class="hero-kpis" id="race-kpis"></div>
+    </div>
+    <div id="race-note" class="note hidden"></div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head"><h3>Podium</h3><span class="legend"><i class="sw pred"></i>Predicted <i class="sw act"></i>Actual</span></div>
+        <div id="podiums" class="podiums"></div>
+        <div id="surprises"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Grid → predicted → actual</h3><span class="hint">Hover a line or a row</span></div>
+        <div id="slope" class="slope"></div>
+      </div>
+    </div>
+
+    <div class="card flush">
+      <div class="card-head pad"><h3>Full classification</h3>
+        <div class="seg" id="sort-seg"><button data-sort="pred" class="on">Predicted order</button><button data-sort="act">Actual order</button></div>
+      </div>
+      <div class="table-wrap"><table id="race-table" class="results"></table></div>
+    </div>
+  </section>
+
+  <!-- ============ GRID BUILDER ============ -->
+  <section id="tab-grid" class="panel">
+    <div class="hero slim">
+      <div class="hero-main">
+        <div class="eyebrow">What-if simulator</div>
+        <h1>Build a starting grid</h1>
+        <div class="hero-meta">Drag drivers to set the grid, pick a circuit, and the model predicts the race as if it were run next, using everyone's latest form.</div>
+      </div>
+    </div>
+    <div class="builder">
+      <div class="card">
+        <div class="card-head"><h3>Starting grid</h3>
+          <div class="btn-row">
+            <button class="ghost" data-preset="latest">Latest grid</button>
+            <button class="ghost" data-preset="shuffle">Shuffle</button>
+            <button class="ghost" data-preset="reverse">Reverse</button>
+          </div>
+        </div>
+        <label class="field">Circuit <select id="circuit"></select></label>
+        <ol id="grid-list" class="grid-list"></ol>
+      </div>
+      <div class="card sticky">
+        <div class="card-head"><h3>Predicted race</h3><span id="sim-state" class="hint"></span></div>
+        <div id="sim-podium" class="podiums single"></div>
+        <div id="sim-result" class="sim-result"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ MLOPS ============ -->
+  <section id="tab-mlops" class="panel">
+    <div class="pipeline" id="pipeline"></div>
+    <div class="hero slim">
+      <div class="hero-main">
+        <div class="eyebrow" id="eval-eyebrow">Evaluation</div>
+        <h1>How good is the model?</h1>
+        <div class="hero-meta" id="eval-meta"></div>
+      </div>
+    </div>
+    <div id="eval-kpis" class="kpi-grid"></div>
+
+    <div class="card">
+      <div class="card-head"><h3>Error on each held-out race</h3><span class="hint">Average places off per driver · lower is better</span></div>
+      <div id="race-chart" class="chart"></div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card">
+        <div class="card-head"><h3>Promotion gate</h3><span id="gate-pill" class="pill"></span></div>
+        <ul id="gate" class="checks"></ul>
+        <div class="card-head" style="margin-top:1.2rem"><h3>What drives the prediction</h3></div>
+        <div id="importance" class="hbars"></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Drift monitor</h3><span id="mon-pill" class="pill"></span></div>
+        <p id="mon-rec" class="muted small"></p>
+        <div id="drift" class="drift"></div>
+      </div>
+    </div>
+
+    <div class="grid-2">
+      <div class="card flush"><div class="card-head pad"><h3>Training runs</h3><span class="hint">from MLflow</span></div>
+        <div class="table-wrap"><table id="runs" class="plain"></table></div></div>
+      <div class="card flush"><div class="card-head pad"><h3>Recent predictions served</h3><span id="pred-total" class="hint"></span></div>
+        <div class="table-wrap"><table id="pred-log" class="plain"></table></div></div>
+    </div>
+  </section>
+</main>
+
+<div id="tooltip" class="tooltip hidden"></div>
+<div id="toast" class="toast hidden"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

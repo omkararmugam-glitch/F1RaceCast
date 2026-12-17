@@ -1,0 +1,338 @@
+/* F1 Race Predictor frontend: plain JS, no build step. */
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const pct = (x) => `${Math.round(x * 100)}%`;
+
+async function api(path, opts) {
+  const r = await fetch(`/api${path}`, opts);
+  if (!r.ok) { let m = r.statusText; try { m = (await r.json()).detail || m; } catch {} throw new Error(typeof m === "string" ? m : JSON.stringify(m)); }
+  return r.json();
+}
+function toast(msg) { const t = $("#toast"); t.textContent = msg; t.classList.remove("hidden"); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add("hidden"), 4000); }
+
+/* ---------- team colours (approximate liveries, used only to tell teams apart) ---------- */
+const TEAM = { "red-bull": "#3671C6", ferrari: "#E8002D", mercedes: "#27F4D2", mclaren: "#FF8000", "aston-martin": "#229971",
+  alpine: "#0093CC", williams: "#64C4FF", haas: "#B6BABD", "racing-bulls": "#6692FF", rb: "#6692FF", "kick-sauber": "#52E252",
+  audi: "#BB0A30", cadillac: "#C9A227", sauber: "#9B0000", "alfa-romeo": "#C92D4B", alphatauri: "#4E7C9B", "toro-rosso": "#469BFF",
+  "racing-point": "#F596C8", "force-india": "#F596C8", renault: "#FFD800", "lotus-f1": "#FFB800", manor: "#ED1C24", marussia: "#6E0000", caterham: "#048646" };
+const teamColor = (id) => TEAM[id] || `hsl(${[...String(id)].reduce((a, c) => a + c.charCodeAt(0), 0) % 360} 60% 55%)`;
+
+/* ---------- theme ---------- */
+const root = document.documentElement;
+root.dataset.theme = new URLSearchParams(location.search).get("theme") || localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+const themeIcon = () => $("#theme").textContent = root.dataset.theme === "dark" ? "☀" : "☾";
+themeIcon();
+$("#theme").onclick = () => { root.dataset.theme = root.dataset.theme === "dark" ? "light" : "dark"; localStorage.setItem("theme", root.dataset.theme); themeIcon(); };
+
+/* ---------- tabs ---------- */
+function showTab(name) {
+  $$(".tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === name));
+  $$(".panel").forEach((p) => p.classList.toggle("active", p.id === `tab-${name}`));
+  history.replaceState(null, "", `#${name}`);
+  if (name === "mlops") loadMlops();
+  if (name === "grid") initGrid();
+}
+$$(".tab").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
+
+/* ---------- tooltip ---------- */
+const tip = $("#tooltip");
+function showTip(e, html) { tip.innerHTML = html; tip.classList.remove("hidden"); tip.style.left = `${Math.min(e.clientX + 12, innerWidth - 250)}px`; tip.style.top = `${e.clientY + 12}px`; }
+const hideTip = () => tip.classList.add("hidden");
+
+/* =====================================================================
+   RACE VIEW
+   ===================================================================== */
+let race = null, sortBy = "pred";
+
+async function loadSeasons() {
+  const seasons = await api("/seasons");
+  $("#season").innerHTML = seasons.map((y) => `<option>${y}</option>`).join("");
+  $("#season").onchange = () => loadRounds();
+  await loadRounds();
+}
+async function loadRounds(selectRound) {
+  const races = await api(`/seasons/${$("#season").value}/races`);
+  $("#rounds").innerHTML = races.map((r) => `<button class="round" data-round="${r.round}" title="${esc(r.circuit)} · ${r.date}">
+      <b>R${r.round}</b><span>${esc(r.name)}</span></button>`).join("");
+  $$(".round").forEach((b) => b.onclick = () => loadRace(+b.dataset.round));
+  await loadRace(selectRound ?? races[races.length - 1].round);
+}
+async function loadRace(rnd) {
+  $$(".round").forEach((b) => b.classList.toggle("on", +b.dataset.round === rnd));
+  const on = $(".round.on"), strip = $("#rounds");
+  if (on) strip.scrollTo({ left: on.offsetLeft - strip.offsetLeft - strip.clientWidth / 2 + on.clientWidth / 2, behavior: "smooth" });
+  try { race = await api(`/races/${$("#season").value}/${rnd}/prediction`); }
+  catch (e) { return toast(e.message); }
+  renderHero(); renderPodiums(); renderSlope(); renderTable();
+}
+
+function renderHero() {
+  const d = race, m = d.metrics;
+  $("#hero-eyebrow").textContent = `${d.year} · Round ${d.round}`;
+  const t = $("#hero-title"); t.classList.remove("skeleton-text"); t.textContent = `${d.name} Grand Prix`;
+  $("#hero-meta").innerHTML = [d.circuit, d.date && new Date(d.date).toLocaleDateString(undefined, { day: "numeric", month: "long", year: "numeric" }),
+    d.laps && `${d.laps} laps`, d.circuit_type && `${d.circuit_type} circuit`].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join("");
+  $("#race-kpis").innerHTML = m ? [
+    mini("Winner", m.winner_hit ? "✓" : "✗", m.winner_hit ? "good" : "bad"),
+    mini("Podium", `${Math.round(m.podium_hit * 3)}/3`),
+    mini("Top 10", `${Math.round(m.top10_hit * 10)}/10`),
+    mini("Avg error", `${m.position_mae.toFixed(1)}`, "", "places"),
+  ].join("") : "";
+  $("#race-note").classList.toggle("hidden", !d.in_training_data);
+  $("#race-note").textContent = "Heads-up: the live model was retrained on every past race, including this one, so this comparison flatters it. The honest scores on races it never saw are on the Model & MLOps tab.";
+}
+const mini = (l, v, cls = "", unit = "") => `<div class="mini"><div class="l">${l}</div><div class="v ${cls}">${v}${unit ? `<small class="muted" style="font-size:.7rem;font-weight:600"> ${unit}</small>` : ""}</div></div>`;
+
+function podiumHTML(title, rows, key, actualTop3) {
+  const by = (p) => rows.find((r) => r[key] === p);
+  const step = (p) => { const r = by(p); if (!r) return `<div class="step p${p}"></div>`;
+    const miss = actualTop3 && !actualTop3.has(r.driverId);
+    const hit = actualTop3 && actualTop3.has(r.driverId);
+    return `<div class="step p${p} ${miss ? "miss" : ""}"><div class="who"><b>${esc(r.code)}</b><small>${esc(r.team)}</small>${hit ? '<div><span class="check">on podium</span></div>' : ""}</div>
+      <div class="block" style="background:${teamColor(r.constructorId)}">${p}</div></div>`; };
+  return `<div><div class="podium-title">${title}</div><div class="podium">${step(2)}${step(1)}${step(3)}</div></div>`;
+}
+function renderPodiums() {
+  const rs = race.results, hasActual = rs[0].actual_position != null;
+  const actualTop3 = hasActual ? new Set(rs.filter((r) => r.actual_position <= 3).map((r) => r.driverId)) : null;
+  $("#podiums").innerHTML = podiumHTML("Predicted", rs, "predicted_position", actualTop3) +
+    (hasActual ? podiumHTML("Actual", rs, "actual_position") : "");
+  if (!hasActual) { $("#surprises").innerHTML = ""; return; }
+  const sur = [...rs].sort((a, b) => Math.abs(b.actual_position - b.predicted_position) - Math.abs(a.actual_position - a.predicted_position)).slice(0, 5);
+  $("#surprises").innerHTML = `<div class="podium-title" style="text-align:left;margin-top:1.2rem">Biggest surprises</div>` + sur.map((r) => {
+    const d = r.actual_position - r.predicted_position;
+    return `<div class="surprise"><span class="teambar" style="background:${teamColor(r.constructorId)};height:20px"></span><b>${esc(r.code)}</b>
+      <span class="muted small">predicted P${r.predicted_position} → finished P${r.actual_position}${r.dnf ? " (retired)" : ""}</span>
+      <span class="chip ${d < 0 ? "up" : "down"}">${d < 0 ? "▲" : "▼"} ${Math.abs(d)}</span></div>`; }).join("");
+}
+
+function renderSlope() {
+  const rs = race.results, n = rs.length, hasActual = rs[0].actual_position != null;
+  const cols = hasActual ? ["Grid", "Predicted", "Actual"] : ["Grid", "Predicted"];
+  const keys = hasActual ? ["grid", "predicted_position", "actual_position"] : ["grid", "predicted_position"];
+  const W = 560, rowH = 17, top = 28, H = top + n * rowH + 6, L = 46, R = W - 46;
+  const x = (i) => L + i * (R - L) / (cols.length - 1), y = (p) => top + (p - .5) * rowH;
+  let svg = cols.map((c, i) => `<text class="axis-label" x="${x(i)}" y="14" text-anchor="middle">${c}</text>`).join("");
+  svg += rs.map((r) => {
+    const pts = keys.map((k, i) => [x(i), y(r[k])]);
+    const bend = (R - L) / (cols.length - 1) / 2;
+    const d = pts.map((p, i) => i ? `C ${pts[i - 1][0] + bend} ${pts[i - 1][1]} ${p[0] - bend} ${p[1]} ${p[0]} ${p[1]}` : `M ${p[0]} ${p[1]}`).join(" ");
+    const c = teamColor(r.constructorId);
+    return `<g data-d="${r.driverId}" class="ln"><path d="${d}" stroke="${c}"/>${pts.map((p) => `<circle cx="${p[0]}" cy="${p[1]}" r="3.5" fill="${c}"/>`).join("")}
+      <text class="lbl" x="${L - 8}" y="${y(r.grid) + 3.5}" text-anchor="end">${esc(r.code)}</text>
+      <text class="lbl" x="${R + 8}" y="${y(r[keys.at(-1)]) + 3.5}">${esc(r.code)}</text></g>`;
+  }).join("");
+  $("#slope").innerHTML = `<svg viewBox="0 0 ${W} ${H}">${svg}</svg>`;
+  $$("#slope g.ln").forEach((g) => {
+    g.onmouseenter = (e) => focusDriver(g.dataset.d);
+    g.onmousemove = (e) => { const r = rs.find((x) => x.driverId === g.dataset.d);
+      showTip(e, `<b>${esc(r.driver)}</b> · ${esc(r.team)}<br>Grid ${r.grid} → predicted ${r.predicted_position}${hasActual ? ` → actual ${r.actual_position}${r.dnf ? " (DNF)" : ""}` : ""}`); };
+    g.onmouseleave = () => { focusDriver(null); hideTip(); };
+  });
+}
+function focusDriver(id) {
+  $("#slope").classList.toggle("focus", !!id);
+  $$("#slope g.ln").forEach((g) => g.classList.toggle("on", g.dataset.d === id));
+  $$("#race-table tbody tr").forEach((tr) => tr.classList.toggle("on", tr.dataset.d === id));
+}
+
+function chip(delta, invert = false) {
+  if (!delta) return `<span class="chip same">–</span>`;
+  const good = invert ? delta < 0 : delta > 0;
+  return `<span class="chip ${good ? "up" : "down"}">${delta > 0 ? "▲" : "▼"} ${Math.abs(delta)}</span>`;
+}
+function renderTable() {
+  const hasActual = race.results[0].actual_position != null;
+  $("#sort-seg").classList.toggle("hidden", !hasActual);
+  const rows = [...race.results].sort((a, b) => sortBy === "act" && hasActual ? a.actual_position - b.actual_position : a.predicted_position - b.predicted_position);
+  const maxErr = Math.max(...race.results.map((r) => Math.abs((r.actual_position ?? r.predicted_position) - r.predicted_position)), 1);
+  $("#race-table").innerHTML = `<thead><tr><th class="num">Pred</th><th>Driver</th><th>Team</th><th class="num">Grid</th><th>vs grid</th>
+      <th class="num">Pred pts</th>${hasActual ? `<th class="num">Actual</th><th>Miss</th><th class="num">Actual pts</th>` : ""}</tr></thead><tbody>` +
+    rows.map((r) => {
+      const err = hasActual ? r.actual_position - r.predicted_position : 0;
+      return `<tr data-d="${r.driverId}">
+        <td class="num"><span class="pos ${r.predicted_position <= 3 ? "top" : ""}">${r.predicted_position}</span></td>
+        <td><div class="drv"><span class="teambar" style="background:${teamColor(r.constructorId)}"></span><span class="code">${esc(r.code)}</span><span class="name">${esc(r.driver)}</span></div></td>
+        <td class="muted">${esc(r.team)}</td><td class="num">${r.grid}</td><td>${chip(r.grid - r.predicted_position)}</td>
+        <td class="num pts">${r.predicted_points || "<span class='muted'>0</span>"}</td>
+        ${hasActual ? `<td class="num"><span class="pos">${r.actual_position}</span></td>
+        <td>${r.dnf ? '<span class="chip dnf">DNF</span>' : err === 0 ? '<span class="chip up">exact</span>' : `<span class="muted small">${err > 0 ? "+" : ""}${err}</span><span class="errbar" style="width:${Math.abs(err) / maxErr * 60}px"></span>`}</td>
+        <td class="num pts">${r.actual_points || "<span class='muted'>0</span>"}</td>` : ""}</tr>`;
+    }).join("") + "</tbody>";
+  $$("#race-table tbody tr").forEach((tr) => { tr.onmouseenter = () => focusDriver(tr.dataset.d); tr.onmouseleave = () => focusDriver(null); });
+}
+$$("#sort-seg button").forEach((b) => b.onclick = () => { sortBy = b.dataset.sort; $$("#sort-seg button").forEach((x) => x.classList.toggle("on", x === b)); renderTable(); });
+
+/* =====================================================================
+   GRID BUILDER
+   ===================================================================== */
+let entry = null, order = [], simTimer = null;
+
+async function initGrid() {
+  if (entry) return;
+  try { entry = await api("/entry-list"); } catch (e) { return toast(e.message); }
+  $("#circuit").innerHTML = entry.circuits.map((c) => `<option value="${c.circuitId}" ${c.circuitId === "monza" ? "selected" : ""}>${esc(c.name)}</option>`).join("");
+  $("#circuit").onchange = simulate;
+  $$("[data-preset]").forEach((b) => b.onclick = () => preset(b.dataset.preset));
+  preset("latest");
+}
+function preset(kind) {
+  const base = entry.drivers.map((d) => d.driverId);
+  order = kind === "shuffle" ? base.sort(() => Math.random() - .5) : kind === "reverse" ? (order.length ? [...order] : base).reverse() : base;
+  renderGridList(); simulate();
+}
+const drv = (id) => entry.drivers.find((d) => d.driverId === id);
+function renderGridList() {
+  $("#grid-list").innerHTML = order.map((id, i) => { const d = drv(id);
+    return `<li draggable="true" data-i="${i}" style="border-left:4px solid ${teamColor(d.constructorId)}">
+      <span class="gp">P${i + 1}</span><div><div class="code">${esc(d.code)}</div><div class="tm">${esc(d.team)}</div></div>
+      <span class="arrows"><button data-mv="-1" aria-label="Move up">▲</button><button data-mv="1" aria-label="Move down">▼</button></span></li>`; }).join("");
+  let from = null;
+  $$("#grid-list li").forEach((li) => {
+    li.ondragstart = (e) => { from = +li.dataset.i; li.classList.add("dragging"); e.dataTransfer.effectAllowed = "move"; };
+    li.ondragend = () => { li.classList.remove("dragging"); $$("#grid-list li").forEach((x) => x.classList.remove("over")); };
+    li.ondragover = (e) => { e.preventDefault(); li.classList.add("over"); };
+    li.ondragleave = () => li.classList.remove("over");
+    li.ondrop = (e) => { e.preventDefault(); move(from, +li.dataset.i); };
+    $$("button[data-mv]", li).forEach((b) => b.onclick = () => move(+li.dataset.i, +li.dataset.i + +b.dataset.mv));
+  });
+}
+function move(a, b) {
+  if (a == null || b < 0 || b >= order.length || a === b) return;
+  const [x] = order.splice(a, 1); order.splice(b, 0, x); renderGridList(); simulate();
+}
+function simulate() {
+  clearTimeout(simTimer); $("#sim-state").textContent = "predicting…";
+  simTimer = setTimeout(async () => {
+    const body = { circuitId: $("#circuit").value, entries: order.map((id, i) => ({ driverId: id, constructorId: drv(id).constructorId, grid: i + 1 })) };
+    try {
+      const d = await api("/predict", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      renderSim(d);
+      $("#sim-state").textContent = `${d.circuit} · as round ${d.round} of ${d.year}`;
+    } catch (e) { $("#sim-state").textContent = ""; toast(e.message); }
+  }, 250);
+}
+function renderSim(d) {
+  const rs = d.results;
+  $("#sim-podium").innerHTML = podiumHTML("Predicted podium", rs, "predicted_position");
+  const max = Math.max(...rs.map((r) => r.expected_finish), rs.length);
+  $("#sim-result").innerHTML = rs.map((r, i) => {
+    const gain = r.grid - r.predicted_position, c = teamColor(r.constructorId);
+    return `<div class="sim-row" style="animation-delay:${i * 15}ms" title="Expected finish ${r.expected_finish}">
+      <span class="pos ${r.predicted_position <= 3 ? "top" : ""}">${r.predicted_position}</span>
+      <div class="drv"><span class="teambar" style="background:${c};height:18px"></span><span class="code">${esc(r.code)}</span><span class="name small">P${r.grid}</span></div>
+      <div class="sim-track"><div class="sim-fill" style="width:${(1 - (r.expected_finish - 1) / max) * 100}%;background:${c}"></div></div>
+      ${chip(gain)}<span class="pts">${r.predicted_points || ""}</span></div>`; }).join("");
+}
+
+/* =====================================================================
+   MLOPS
+   ===================================================================== */
+let mlopsLoaded = false;
+async function loadMlops() {
+  if (mlopsLoaded) return; mlopsLoaded = true;
+  let card, races, mon, runs, plog;
+  try { [card, races, mon, runs, plog] = await Promise.all([api("/model"), api("/mlops/test-races"), api("/mlops/monitoring"), api("/mlops/runs"), api("/mlops/prediction-log")]); }
+  catch (e) { mlopsLoaded = false; return toast(e.message); }
+  const c = card.candidate, b = card.baseline;
+
+  // pipeline strip
+  const monSt = mon.status === "alert" ? "bad" : mon.status === "warn" ? "warn" : "";
+  const stages = [["Data", `F1DB · ${card.data.latest_year} R${card.data.latest_round}`, ""], ["Features", `${card.features.length} pre-race signals`, ""],
+    ["Train", `HistGBM · lr ${card.params.learning_rate}, depth ${card.params.max_depth}`, ""], ["Gate", card.gate.passed ? "passed" : "failed", card.gate.passed ? "" : "bad"],
+    ["Registry", `v${card.model_version ?? "?"} · alias champion`, ""], ["Serve", `${plog.total} predictions`, ""], ["Monitor", mon.status || "not run", monSt]];
+  $("#pipeline").innerHTML = stages.map(([t, s, st], i) => `${i ? '<span class="pipe-arrow">›</span>' : ""}<div class="stage"><span class="st ${st}"></span><b>${t}</b><small>${esc(s)}</small></div>`).join("");
+
+  $("#eval-eyebrow").textContent = `Held-out test · ${card.test_seasons.join("–")}`;
+  $("#eval-meta").innerHTML = `<span>${c.n_races} races the model never trained on</span><span>compared with “everyone finishes where they start”</span><span>run ${card.run_id.slice(0, 8)}</span>`;
+
+  const kpis = [["Position error", c.position_mae, b.position_mae, true, (v) => v.toFixed(2)], ["Rank correlation", c.spearman, b.spearman, false, (v) => v.toFixed(2)],
+    ["Top 10 correct", c.top10_hit, b.top10_hit, false, pct], ["Podium correct", c.podium_hit, b.podium_hit, false, pct], ["Winner correct", c.winner_hit, b.winner_hit, false, pct]];
+  $("#eval-kpis").innerHTML = kpis.map(([l, m, base, lower, f]) => {
+    const better = lower ? m < base : m > base, same = Math.abs(m - base) < 1e-9, mx = Math.max(m, base) * 1.05;
+    return `<div class="kpi"><div class="l">${l}</div><div class="v">${f(m)}</div>
+      <div class="cmp"><span>Model</span><span class="bar"><i style="width:${m / mx * 100}%;background:var(--red)"></i></span><span>${f(m)}</span></div>
+      <div class="cmp"><span>Grid only</span><span class="bar"><i style="width:${base / mx * 100}%;background:var(--muted)"></i></span><span>${f(base)}</span></div>
+      <div class="delta" style="color:${same ? "var(--muted)" : better ? "var(--ok)" : "var(--bad)"}">${same ? "same as baseline" : better ? "better than baseline" : "worse than baseline"}</div></div>`;
+  }).join("");
+
+  drawRaceChart(races, c.position_mae, b.position_mae);
+
+  const labels = { beats_grid_baseline: ["Beats the grid-only baseline", `${c.position_mae.toFixed(2)} vs ${b.position_mae.toFixed(2)}`],
+    min_rank_correlation: ["Rank correlation at least 0.6", c.spearman.toFixed(2)],
+    no_regression_vs_champion: ["No worse than the previous model", card.champion ? `${c.position_mae.toFixed(2)} vs ${card.champion.position_mae.toFixed(2)}` : ""] };
+  $("#gate").innerHTML = Object.entries(card.gate.checks).map(([k, v]) => `<li><span class="ic ${v ? "y" : "n"}">${v ? "✓" : "✕"}</span>${labels[k]?.[0] || k}<small>${labels[k]?.[1] || ""}</small></li>`).join("");
+  $("#gate-pill").textContent = card.gate.passed ? "promoted" : "blocked"; $("#gate-pill").className = `pill ${card.gate.passed ? "ok" : "bad"}`;
+
+  const imp = Object.entries(card.feature_importance).filter(([, v]) => v > 0), mx = Math.max(...imp.map((x) => x[1]));
+  const NICE = { grid: "Grid slot", team_pts5: "Team points (last 5)", drv_pts5: "Driver points (last 5)", champ_pos: "Championship position",
+    teammate_gap: "Gap to team-mate", team_form5: "Team finish (last 5)", drv_form5: "Driver finish (last 5)", drv_circuit: "History at circuit",
+    drv_dnf10: "Retirement rate", experience: "Experience", round: "Round", street: "Street circuit" };
+  $("#importance").innerHTML = imp.map(([k, v]) => `<div class="row"><span title="${k}">${NICE[k] || k}</span><div class="track"><div class="fill" style="width:${v / mx * 100}%"></div></div><span class="muted num">${v.toFixed(2)}</span></div>`).join("");
+
+  if (mon.status) {
+    $("#mon-pill").textContent = mon.status; $("#mon-pill").className = `pill ${mon.status}`;
+    const lp = mon.live_performance;
+    $("#mon-rec").innerHTML = `Last ${mon.window.races} races compared with the training data. <b>Action:</b> ${esc(mon.recommendation)}.` +
+      (lp.metrics ? ` Live error ${lp.metrics.position_mae.toFixed(2)} vs expected ${lp.expected_position_mae.toFixed(2)}.` : " No races yet since the model was trained.") +
+      ` Bars show PSI; marks at 0.1 (watch) and 0.25 (alert).`;
+    const scale = Math.max(0.5, ...mon.drift.map((d) => d.psi));
+    $("#drift").innerHTML = mon.drift.map((d) => `<div class="row"><span>${NICE[d.feature] || d.feature}</span>
+      <div class="track"><div class="fill" style="width:${Math.min(d.psi / scale, 1) * 100}%;background:var(--${d.status === "alert" ? "bad" : d.status === "warn" ? "warn" : "ok"})"></div>
+        <span class="thr" style="left:${.1 / scale * 100}%"></span><span class="thr" style="left:${.25 / scale * 100}%"></span></div>
+      <span class="num">${d.psi.toFixed(2)}</span><span class="pill ${d.status}">${d.status}</span>
+      <span class="means">training avg ${d.ref_mean} → recent ${d.cur_mean}</span></div>`).join("");
+  } else { $("#mon-rec").textContent = "No monitoring report yet. Run `make monitor`."; }
+
+  $("#runs").innerHTML = `<thead><tr><th>Started</th><th>Data</th><th class="num">Error</th><th class="num">Baseline</th><th>Gate</th></tr></thead><tbody>` +
+    runs.map((r) => `<tr><td>${new Date(r.start_time).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" })}</td><td>${esc(r.data_latest ?? "")}</td>
+      <td class="num">${r.position_mae?.toFixed(3) ?? "–"}</td><td class="num muted">${r.baseline_mae?.toFixed(3) ?? "–"}</td>
+      <td><span class="pill ${r.gate_passed ? "ok" : "bad"}">${r.gate_passed ? "pass" : "fail"}</span></td></tr>`).join("") + "</tbody>";
+
+  $("#pred-total").textContent = `${plog.total} logged`;
+  $("#pred-log").innerHTML = `<thead><tr><th>When</th><th>Type</th><th>Request</th><th>Predicted top 3</th></tr></thead><tbody>` +
+    (plog.recent.length ? plog.recent.slice(0, 8).map((p) => `<tr><td>${new Date(p.ts).toLocaleTimeString(undefined, { timeStyle: "short" })}</td><td>${p.kind}</td>
+      <td class="muted">${p.kind === "race" ? `${p.request.year} R${p.request.round}` : esc(p.request.circuitId)}</td><td>${p.top3.map((x) => esc(x.split("-").filter((w) => w !== "jr").at(-1).replace(/^./, (c) => c.toUpperCase()))).join(", ")}</td></tr>`).join("")
+      : `<tr><td colspan="4" class="muted">No predictions yet.</td></tr>`) + "</tbody>";
+}
+
+function drawRaceChart(rows, modelMae, baseMae) {
+  const W = 1100, H = 250, L = 34, R = 10, T = 14, B = 26, n = rows.length;
+  const hasBase = rows[0]?.baseline_position_mae != null;
+  const max = Math.ceil(Math.max(...rows.map((r) => Math.max(r.position_mae, r.baseline_position_mae ?? 0))) + .5);
+  const bw = (W - L - R) / n, y = (v) => T + (1 - v / max) * (H - T - B);
+  let s = "";
+  for (let t = 0; t <= max; t += 2) s += `<line class="gridline" x1="${L}" x2="${W - R}" y1="${y(t)}" y2="${y(t)}"/><text x="${L - 6}" y="${y(t) + 3}" text-anchor="end">${t}</text>`;
+  s += rows.map((r, i) => {
+    const x0 = L + i * bw, better = hasBase && r.position_mae < r.baseline_position_mae - 1e-9, worse = hasBase && r.position_mae > r.baseline_position_mae + 1e-9;
+    return `<g class="hit" data-i="${i}"><rect x="${x0}" y="${T}" width="${bw}" height="${H - T - B}" fill="transparent"/>
+      <rect class="bar ${better ? "better" : worse ? "" : "same"}" x="${x0 + bw * .18}" y="${y(r.position_mae)}" width="${bw * .64}" height="${y(0) - y(r.position_mae)}" rx="2"/>
+      ${hasBase ? `<line x1="${x0 + bw * .08}" x2="${x0 + bw * .92}" y1="${y(r.baseline_position_mae)}" y2="${y(r.baseline_position_mae)}" class="basemark"/>` : ""}</g>`;
+  }).join("");
+  s += rows.map((r, i) => r.round === 1 ? `<text x="${L + i * bw}" y="${H - 8}" style="font-weight:700">${r.year}</text>` : "").join("");
+  $("#race-chart").innerHTML = `<div class="chart-legend"><span><i class="sw" style="background:var(--ok)"></i>model beat grid-only</span>
+    <span><i class="sw" style="background:var(--red)"></i>model worse</span><span><i class="sw" style="background:var(--muted)"></i>tie</span>
+    <span><i class="tick"></i>grid-only error</span><span>Averages: model ${modelMae.toFixed(2)} · grid-only ${baseMae.toFixed(2)}</span></div>
+    <svg viewBox="0 0 ${W} ${H}">${s}</svg>`;
+  $$("#race-chart g.hit").forEach((el) => {
+    el.onmousemove = (e) => { const r = rows[+el.dataset.i];
+      showTip(e, `<b>${r.year} round ${r.round}</b><br>Model error ${r.position_mae.toFixed(2)} places${hasBase ? `<br>Grid-only error ${r.baseline_position_mae.toFixed(2)}` : ""}<br>Top 10 ${Math.round(r.top10_hit * 10)}/10 · podium ${Math.round(r.podium_hit * 3)}/3 · winner ${r.winner_hit ? "✓" : "✗"}`); };
+    el.onmouseleave = hideTip;
+  });
+}
+
+/* =====================================================================
+   BOOT
+   ===================================================================== */
+(async () => {
+  const st = $("#model-status");
+  try {
+    const card = await api("/model");
+    st.classList.add("live");
+    $(".txt", st).textContent = `Model v${card.model_version ?? "?"} live · data to ${card.data.latest_year} R${card.data.latest_round}`;
+  } catch (e) { st.classList.add("down"); $(".txt", st).textContent = "Model offline"; toast(e.message); return; }
+  await loadSeasons();
+  const want = location.hash.slice(1);
+  if (["grid", "mlops"].includes(want)) showTab(want);
+})();

@@ -1,0 +1,257 @@
+"""Streamlit version of the F1 Race Predictor.
+
+    streamlit run streamlit_app.py
+
+Uses the same f1predict package as the FastAPI app. If no trained model exists yet
+(e.g. a fresh Streamlit Community Cloud deploy) it downloads the data and trains one first.
+"""
+import json
+import random
+import sys
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+sys.path[:0] = [str(ROOT / "src"), str(ROOT)]
+
+import altair as alt  # noqa: E402
+import pandas as pd  # noqa: E402
+import streamlit as st  # noqa: E402
+
+from f1predict import config  # noqa: E402
+from f1predict.service import Predictor, read_report  # noqa: E402
+from f1predict.train import PROD  # noqa: E402
+
+st.set_page_config(page_title="F1 Race Predictor", page_icon="🏁", layout="wide")
+
+TEAM = {"red-bull": "#3671C6", "ferrari": "#E8002D", "mercedes": "#27F4D2", "mclaren": "#FF8000", "aston-martin": "#229971",
+        "alpine": "#0093CC", "williams": "#64C4FF", "haas": "#B6BABD", "racing-bulls": "#6692FF", "rb": "#6692FF",
+        "kick-sauber": "#52E252", "audi": "#BB0A30", "cadillac": "#C9A227", "sauber": "#9B0000", "alfa-romeo": "#C92D4B",
+        "alphatauri": "#4E7C9B", "toro-rosso": "#469BFF", "racing-point": "#F596C8", "force-india": "#F596C8", "renault": "#FFD800"}
+color = lambda t: TEAM.get(t, "#888888")  # noqa: E731
+
+st.markdown("""<style>
+.block-container {padding-top: 1.6rem;}
+div[data-testid="stMetricValue"] {font-weight: 800;}
+.podium {display:flex; gap:.4rem; align-items:flex-end;}
+.podium .s {flex:1; text-align:center;}
+.podium .b {border-radius:8px 8px 2px 2px; color:#fff; font-weight:800; font-size:1.3rem; padding-top:.3rem;}
+.podium .c {font-weight:800; letter-spacing:.04em;}
+.podium .t {font-size:.75rem; opacity:.7;}
+</style>""", unsafe_allow_html=True)
+
+
+@st.cache_resource(show_spinner=False)
+def load_predictor() -> Predictor:
+    if not (PROD / "model.joblib").exists():
+        from f1predict import monitor, train
+        with st.spinner("First start: downloading F1 data and training the model (about a minute)…"):
+            train.run()
+            monitor.run()
+    return Predictor()
+
+
+def podium_html(title, rows, key):
+    by = {r[key]: r for r in rows if r.get(key) in (1, 2, 3)}
+    h = {1: 90, 2: 66, 3: 50}
+    cells = "".join(
+        f"<div class='s'><div class='c'>{by[p]['code']}</div><div class='t'>{by[p]['team']}</div>"
+        f"<div class='b' style='height:{h[p]}px;background:{color(by[p]['constructorId'])}'>{p}</div></div>"
+        for p in (2, 1, 3) if p in by)
+    return f"<div style='text-align:center;font-size:.75rem;opacity:.7;text-transform:uppercase;letter-spacing:.08em'>{title}</div><div class='podium'>{cells}</div>"
+
+
+def slope_chart(rows, with_actual):
+    stages = [("Grid", "grid"), ("Predicted", "predicted_position")] + ([("Actual", "actual_position")] if with_actual else [])
+    long = pd.DataFrame([{"driver": r["code"], "name": r["driver"], "team": r["team"], "stage": s, "order": i, "pos": r[k],
+                          "constructorId": r["constructorId"]} for r in rows for i, (s, k) in enumerate(stages)])
+    teams = sorted(long.constructorId.unique())
+    scale = alt.Scale(domain=teams, range=[color(t) for t in teams])
+    sel = alt.selection_point(fields=["driver"], on="pointerover", empty=True)
+    base = alt.Chart(long).encode(
+        x=alt.X("stage:N", sort=[s for s, _ in stages], axis=alt.Axis(title=None, labelAngle=0, orient="top")),
+        y=alt.Y("pos:Q", scale=alt.Scale(reverse=True, domain=[0.5, len(rows) + .5]), axis=None),
+        color=alt.Color("constructorId:N", scale=scale, legend=None), detail="driver:N",
+        opacity=alt.condition(sel, alt.value(1), alt.value(.12)),
+        tooltip=["name", "team", "stage", "pos"])
+    lines = base.mark_line(strokeWidth=2.5, interpolate="monotone")
+    pts = base.mark_circle(size=50).add_params(sel)
+    first = base.transform_filter(alt.datum.order == 0).mark_text(align="right", dx=-8, fontWeight="bold").encode(text="driver")
+    last = base.transform_filter(alt.datum.order == len(stages) - 1).mark_text(align="left", dx=8, fontWeight="bold").encode(text="driver")
+    return (lines + pts + first + last).properties(height=max(360, 19 * len(rows)))
+
+
+def arrow(d):
+    return "–" if d == 0 else (f"▲ {d}" if d > 0 else f"▼ {-d}")
+
+
+p = load_predictor()
+card = p.model_card()
+
+with st.sidebar:
+    st.markdown("## 🏁 F1 Race Predictor")
+    page = st.radio("View", ["Race predictions", "Grid builder", "Model & MLOps"], label_visibility="collapsed")
+    st.caption(f"Model v{card.get('model_version', '?')} · data through {card['data']['latest_year']} round {card['data']['latest_round']}")
+    st.caption("Predicts each driver's finishing position and points once the starting grid is known. "
+               "Data: [F1DB](https://github.com/f1db/f1db).")
+
+# ------------------------------------------------------------------ race
+if page == "Race predictions":
+    c1, c2 = st.columns([1, 3])
+    year = c1.selectbox("Season", p.seasons())
+    races = p.races(year)
+    labels = {f"R{r['round']} · {r['name']}": r["round"] for r in races}
+    rnd = labels[c2.selectbox("Race", list(labels)[::-1])]
+    d = p.predict_race(year, rnd)
+    rows, has_actual = d["results"], d["results"][0].get("actual_position") is not None
+
+    st.markdown(f"<div style='color:#e10600;font-weight:700;letter-spacing:.12em;font-size:.75rem'>{year} · ROUND {rnd}</div>"
+                f"<h1 style='margin:0'>{d['name']} Grand Prix</h1><div style='opacity:.7'>{d['circuit']} · {d.get('date', '')}"
+                f"{' · ' + str(d['laps']) + ' laps' if d.get('laps') else ''}</div>", unsafe_allow_html=True)
+    if "metrics" in d:
+        m = d["metrics"]
+        k = st.columns(4)
+        k[0].metric("Winner predicted", "Yes" if m["winner_hit"] else "No")
+        k[1].metric("Podium correct", f"{round(m['podium_hit'] * 3)}/3")
+        k[2].metric("Top 10 correct", f"{round(m['top10_hit'] * 10)}/10")
+        k[3].metric("Avg. position error", f"{m['position_mae']:.2f}")
+        st.info("The live model was retrained on every past race, including this one, so this comparison flatters it. "
+                "Honest scores on races it never saw are under Model & MLOps.", icon="ℹ️")
+
+    left, right = st.columns([2, 3])
+    with left:
+        a, b = st.columns(2)
+        a.markdown(podium_html("Predicted", rows, "predicted_position"), unsafe_allow_html=True)
+        if has_actual:
+            b.markdown(podium_html("Actual", rows, "actual_position"), unsafe_allow_html=True)
+            st.markdown("##### Biggest surprises")
+            sur = sorted(rows, key=lambda r: -abs(r["actual_position"] - r["predicted_position"]))[:5]
+            for r in sur:
+                diff = r["predicted_position"] - r["actual_position"]
+                st.markdown(f"**{r['code']}** predicted P{r['predicted_position']} → finished P{r['actual_position']}"
+                            f"{' (retired)' if r['dnf'] else ''} &nbsp; `{arrow(diff)}`")
+    with right:
+        st.altair_chart(slope_chart(rows, has_actual), width="stretch")
+
+    df = pd.DataFrame(rows)
+    table = pd.DataFrame({"Pred": df.predicted_position, "Driver": df.driver, "Team": df.team, "Grid": df.grid,
+                          "vs grid": [arrow(g - pp) for g, pp in zip(df.grid, df.predicted_position)], "Pred pts": df.predicted_points})
+    if has_actual:
+        table["Actual"] = df.actual_position
+        table["Miss"] = ["DNF" if r["dnf"] else (r["actual_position"] - r["predicted_position"]) for r in rows]
+        table["Actual pts"] = df.actual_points
+    st.dataframe(table, hide_index=True, width="stretch", height=36 * (len(table) + 1))
+
+# ------------------------------------------------------------------ grid builder
+elif page == "Grid builder":
+    st.title("Build a starting grid")
+    st.caption("Set the grid, pick a circuit, and the model predicts the race as if it were run next, using everyone's latest form.")
+    ent = p.entry_list()
+    drivers = {d["name"]: d for d in ent["drivers"]}
+    if "order" not in st.session_state:
+        st.session_state.order = list(drivers)
+    c1, c2, c3, c4 = st.columns([3, 1, 1, 1])
+    circuits = {c["name"]: c["circuitId"] for c in ent["circuits"]}
+    names = list(circuits)
+    default = next((i for i, n in enumerate(names) if circuits[n] == "monza"), 0)
+    circuit = c1.selectbox("Circuit", names, index=default)
+    if c2.button("Latest grid", width="stretch"):
+        st.session_state.order = list(drivers)
+    if c3.button("Shuffle", width="stretch"):
+        random.shuffle(st.session_state.order)
+    if c4.button("Reverse", width="stretch"):
+        st.session_state.order = st.session_state.order[::-1]
+
+    left, right = st.columns([2, 3])
+    with left:
+        st.markdown("##### Starting grid")
+        st.caption("Change any slot; each driver can appear once.")
+        grid_df = pd.DataFrame({"Grid": range(1, len(st.session_state.order) + 1), "Driver": st.session_state.order})
+        edited = st.data_editor(grid_df, hide_index=True, width="stretch", height=36 * (len(grid_df) + 1),
+                                column_config={"Grid": st.column_config.NumberColumn(disabled=True),
+                                               "Driver": st.column_config.SelectboxColumn(options=list(drivers), required=True)},
+                                key=f"grid-{hash(tuple(st.session_state.order))}")
+    order = edited.Driver.tolist()
+    with right:
+        if len(set(order)) != len(order):
+            dupes = sorted({x for x in order if order.count(x) > 1})
+            st.error(f"Each driver can only start once. Duplicated: {', '.join(dupes)}")
+        else:
+            st.session_state.order = order
+            res = p.predict_custom(circuits[circuit], [{"driverId": drivers[n]["driverId"], "constructorId": drivers[n]["constructorId"],
+                                                        "grid": i + 1} for i, n in enumerate(order)])
+            rows = res["results"]
+            st.markdown(podium_html("Predicted podium", rows, "predicted_position"), unsafe_allow_html=True)
+            df = pd.DataFrame(rows)
+            df["label"] = df.predicted_position.astype(str) + ". " + df.code
+            df["strength"] = len(df) + 1 - df.expected_finish
+            teams = sorted(df.constructorId.unique())
+            chart = alt.Chart(df).mark_bar(cornerRadiusEnd=4).encode(
+                y=alt.Y("label:N", sort=list(df.label), title=None),
+                x=alt.X("strength:Q", title="Predicted pace (longer = better expected finish)", axis=alt.Axis(labels=False)),
+                color=alt.Color("constructorId:N", scale=alt.Scale(domain=teams, range=[color(t) for t in teams]), legend=None),
+                tooltip=[alt.Tooltip("driver", title="Driver"), alt.Tooltip("team", title="Team"), alt.Tooltip("grid", title="Grid"),
+                         alt.Tooltip("expected_finish", title="Expected finish"), alt.Tooltip("predicted_points", title="Points")])
+            st.altair_chart(chart.properties(height=24 * len(df)), width="stretch")
+            st.caption(f"{res['circuit']} · treated as round {res['round']} of {res['year']}")
+
+# ------------------------------------------------------------------ MLOps
+else:
+    st.title("How good is the model?")
+    c, b = card["candidate"], card["baseline"]
+    st.caption(f"Held-out test: {card['test_seasons'][0]}–{card['test_seasons'][1]}, {c['n_races']} races the model never trained on, "
+               "compared with “everyone finishes where they start”.")
+    k = st.columns(5)
+    for col, (label, key, lower, fmt) in zip(k, [("Position error", "position_mae", True, "{:.2f}"), ("Rank correlation", "spearman", False, "{:.2f}"),
+                                                ("Top 10 correct", "top10_hit", False, "{:.0%}"), ("Podium correct", "podium_hit", False, "{:.0%}"),
+                                                ("Winner correct", "winner_hit", False, "{:.0%}")]):
+        delta = c[key] - b[key]
+        col.metric(label, fmt.format(c[key]), delta=(fmt.format(delta) if key != "position_mae" else f"{delta:.2f}") + " vs grid-only",
+                   delta_color="inverse" if lower else "normal")
+
+    stages = ["Data", "Features", "Train", "Gate", "Registry", "Serve", "Monitor"]
+    mon = read_report("monitoring.json") or {}
+    status = {"Gate": "✅ passed" if card["gate"]["passed"] else "❌ failed", "Monitor": {"ok": "✅ ok", "warn": "⚠️ warn", "alert": "🔴 alert"}.get(mon.get("status"), "–")}
+    st.markdown(" → ".join(f"**{s}** {status.get(s, '✅')}" for s in stages))
+
+    races = pd.read_csv(config.REPORT_DIR / "test_race_metrics.csv")
+    races["race"] = races.year.astype(str) + " R" + races["round"].astype(str)
+    if "baseline_position_mae" in races:
+        races["result"] = ["model better" if m < bm else "model worse" if m > bm else "tie" for m, bm in zip(races.position_mae, races.baseline_position_mae)]
+    else:
+        races["result"] = "model"
+    bars = alt.Chart(races).mark_bar().encode(
+        x=alt.X("race:N", sort=list(races.race), title=None, axis=alt.Axis(labelAngle=-60)),
+        y=alt.Y("position_mae:Q", title="Avg places off per driver"),
+        color=alt.Color("result:N", scale=alt.Scale(domain=["model better", "model worse", "tie"], range=["#22c55e", "#e10600", "#8b93a3"]),
+                        legend=alt.Legend(orient="top", title=None)),
+        tooltip=["race", alt.Tooltip("position_mae", title="Model error", format=".2f")] +
+                ([alt.Tooltip("baseline_position_mae", title="Grid-only error", format=".2f")] if "baseline_position_mae" in races else []))
+    layers = bars
+    if "baseline_position_mae" in races:
+        layers += alt.Chart(races).mark_tick(color="#d0d4dc", thickness=2).encode(x=alt.X("race:N", sort=list(races.race)), y="baseline_position_mae:Q")
+    st.markdown("##### Error on each held-out race (tick = grid-only error)")
+    st.altair_chart(layers.properties(height=280), width="stretch")
+
+    l, r = st.columns(2)
+    with l:
+        st.markdown("##### Promotion gate")
+        names = {"beats_grid_baseline": "Beats the grid-only baseline", "min_rank_correlation": "Rank correlation at least 0.6",
+                 "no_regression_vs_champion": "No worse than the previous model"}
+        for key, ok in card["gate"]["checks"].items():
+            st.markdown(f"{'✅' if ok else '❌'} {names.get(key, key)}")
+        st.markdown("##### What drives the prediction")
+        imp = pd.DataFrame([{"feature": k, "importance": v} for k, v in card["feature_importance"].items() if v > 0])
+        st.altair_chart(alt.Chart(imp).mark_bar(color="#e10600", cornerRadiusEnd=3).encode(
+            y=alt.Y("feature:N", sort="-x", title=None), x=alt.X("importance:Q", title="Error increase when shuffled")).properties(height=260),
+            width="stretch")
+    with r:
+        st.markdown(f"##### Drift monitor · {mon.get('status', 'not run').upper()}")
+        if mon:
+            st.caption(f"Last {mon['window']['races']} races vs. training data. Action: {mon['recommendation']}.")
+            drift = pd.DataFrame(mon["drift"])
+            st.altair_chart(alt.Chart(drift).mark_bar().encode(
+                y=alt.Y("feature:N", sort="-x", title=None), x=alt.X("psi:Q", title="PSI (0.1 watch, 0.25 alert)"),
+                color=alt.Color("status:N", scale=alt.Scale(domain=["ok", "warn", "alert"], range=["#22c55e", "#f59e0b", "#ef4444"]), legend=None),
+                tooltip=["feature", alt.Tooltip("psi", format=".3f"), "ref_mean", "cur_mean"]).properties(height=300), width="stretch")
+    with st.expander("Model card (raw)"):
+        st.code(json.dumps({k: card[k] for k in ("run_id", "params", "test_seasons", "candidate", "baseline", "gate")}, indent=2), language="json")

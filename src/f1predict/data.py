@@ -1,0 +1,87 @@
+"""Download and clean the F1DB open dataset (https://github.com/f1db/f1db)."""
+from __future__ import annotations
+
+import io
+import json
+import logging
+import urllib.request
+import zipfile
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+import pandas as pd
+
+from . import config
+
+log = logging.getLogger(__name__)
+NON_STARTERS = ["DNS", "DNQ", "DNPQ", "DNP", "EX"]
+
+
+def download(force: bool = False) -> dict:
+    """Fetch the latest F1DB CSV release into DATA_DIR. Returns the data manifest."""
+    target = config.DATA_DIR / "f1db"
+    manifest_path = config.DATA_DIR / "manifest.json"
+    if target.exists() and manifest_path.exists() and not force:
+        return json.loads(manifest_path.read_text())
+    log.info("downloading %s", config.F1DB_URL)
+    with urllib.request.urlopen(config.F1DB_URL, timeout=120) as resp:
+        payload = resp.read()
+    target.mkdir(parents=True, exist_ok=True)
+    zipfile.ZipFile(io.BytesIO(payload)).extractall(target)
+    results = pd.read_csv(target / "f1db-races-race-results.csv", usecols=["year", "round"])
+    last = results.sort_values(["year", "round"]).iloc[-1]
+    manifest = {"source": config.F1DB_URL, "downloaded_at": datetime.now(timezone.utc).isoformat(),
+                "bytes": len(payload), "latest_year": int(last.year), "latest_round": int(last["round"])}
+    manifest_path.write_text(json.dumps(manifest, indent=2))
+    return manifest
+
+
+def _read(name: str) -> pd.DataFrame:
+    return pd.read_csv(config.DATA_DIR / "f1db" / f"f1db-{name}.csv", low_memory=False)
+
+
+@dataclass
+class F1Data:
+    history: pd.DataFrame        # one row per starter per race, START_YEAR onward
+    standings: pd.DataFrame      # driver standings after each round
+    prior_starts: pd.Series      # starts before START_YEAR, per driver
+    races: pd.DataFrame          # race calendar incl. future races without results
+    names: dict                  # id -> display name for drivers, constructors, circuits
+
+
+def load() -> F1Data:
+    results = _read("races-race-results")
+    races = _read("races").rename(columns={"id": "raceId"})
+    gps = _read("grands-prix")[["id", "name"]].rename(columns={"id": "grandPrixId", "name": "gpName"})
+    races = races.merge(gps, on="grandPrixId", how="left")
+
+    df = results[(results.year >= config.START_YEAR) & ~results.positionText.isin(NON_STARTERS)].copy()
+    df = df.merge(races[["raceId", "date", "circuitId", "circuitType"]], on="raceId")
+    df = clean(df)
+
+    standings = _read("races-driver-standings")[["year", "round", "driverId", "positionNumber"]]
+    prior = results[(results.year < config.START_YEAR) & ~results.positionText.isin(NON_STARTERS)].groupby("driverId").size()
+    drivers = _read("drivers").set_index("id")
+    names = {
+        "drivers": drivers["name"].to_dict(),
+        "abbr": drivers["abbreviation"].fillna("").to_dict(),
+        "constructors": _read("constructors").set_index("id")["name"].to_dict(),
+        "circuits": _read("circuits").set_index("id")["name"].to_dict(),
+    }
+    return F1Data(df, standings, prior, races, names)
+
+
+def clean(df: pd.DataFrame) -> pd.DataFrame:
+    """Derive grid, finishing order, DNF flag and points. Works on rows with or without results."""
+    df = df.copy()
+    df["date"] = pd.to_datetime(df["date"])
+    df["n_cars"] = df.groupby("raceId").driverId.transform("size")
+    df["grid"] = df.gridPositionNumber.fillna(df.n_cars).astype(float)      # pit-lane start = back of grid
+    if "positionDisplayOrder" in df:
+        df["finish"] = df.groupby("raceId").positionDisplayOrder.rank(method="first")
+        df["dnf"] = df.positionNumber.isna().astype(float)
+        df.loc[df.positionDisplayOrder.isna(), ["finish", "dnf"]] = float("nan")
+    else:
+        df["finish"] = df["dnf"] = float("nan")
+    df["pts"] = df.finish.map(config.POINTS).where(df.finish.notna()).fillna(0).where(df.finish.notna())
+    return df.sort_values(["date", "finish"]).reset_index(drop=True)

@@ -1,0 +1,26 @@
+name: weekly retrain and monitor
+on:
+  schedule: [{ cron: "0 6 * * 1" }]   # Mondays, after the weekend's race is in F1DB
+  workflow_dispatch:
+
+jobs:
+  retrain:
+    runs-on: ubuntu-latest
+    env: { PYTHONPATH: "src:." }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.13", cache: pip }
+      - run: pip install -r requirements.txt
+      - name: Monitor the current champion on the newest races
+        run: python -m f1predict.monitor --refresh-data
+        continue-on-error: true
+      - name: Retrain; promotes only if the evaluation gate passes
+        run: python -m f1predict.train --refresh-data
+      - name: Refresh monitoring report for the (possibly new) champion
+        run: python -m f1predict.monitor
+      - name: Commit new champion and reports
+        run: |
+          git config user.name "f1-retrain-bot"; git config user.email "actions@github.com"
+          git add models reports mlflow.db mlruns
+          git diff --cached --quiet || git commit -m "Weekly retrain $(date -u +%F)" && git push
