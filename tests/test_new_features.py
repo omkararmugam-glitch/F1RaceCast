@@ -35,7 +35,7 @@ def test_preseason_simulation(p):
     year = max(r["year"] for r in p.upcoming())
     s = p.simulate(year, 0, 300)
     assert all(d["points_now"] == 0 for d in s["drivers"])
-    assert abs(sum(d["p_champion"] for d in s["drivers"]) - 1) < 1e-6 and s["rounds_left"] >= 20
+    assert abs(sum(d["p_champion"] for d in s["drivers"]) - 1) < 1e-3 and s["rounds_left"] >= 20   # each odd is rounded
 
 
 def test_weather_failure_keeps_cache(monkeypatch, tmp_path):

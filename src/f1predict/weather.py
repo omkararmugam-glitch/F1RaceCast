@@ -12,6 +12,8 @@ from __future__ import annotations
 
 import json
 import logging
+import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import date
@@ -36,40 +38,57 @@ def _window(race) -> tuple[str, int]:
     return str(race.date)[:10], int(t[:2])
 
 
-def fetch_one(race, lat: float, lon: float, forecast: bool = False, timeout: int = 20) -> dict | None:
+def _get(url: str, timeout: int, retries: int = 3) -> dict:
+    for attempt in range(retries):
+        try:
+            with urllib.request.urlopen(url, timeout=timeout) as r:
+                return json.loads(r.read())
+        except urllib.error.HTTPError as e:
+            if e.code != 429 or attempt == retries - 1:
+                raise
+            time.sleep(30 * (attempt + 1))      # rate limited: back off
+
+
+def _summarise(h: dict, race) -> dict | None:
     day, hour = _window(race)
-    q = {"latitude": round(lat, 4), "longitude": round(lon, 4), "start_date": day, "end_date": day,
-         "hourly": "precipitation,temperature_2m", "timezone": "UTC"}
-    url = (config.WEATHER_FORECAST_URL if forecast else config.WEATHER_ARCHIVE_URL) + "?" + urllib.parse.urlencode(q)
-    with urllib.request.urlopen(url, timeout=timeout) as r:
-        h = json.loads(r.read())["hourly"]
-    hours = [i for i, t in enumerate(h["time"]) if hour <= int(t[11:13]) < hour + 2]
-    if not hours:
-        return None
-    rain = [h["precipitation"][i] for i in hours if h["precipitation"][i] is not None]
-    temp = [h["temperature_2m"][i] for i in hours if h["temperature_2m"][i] is not None]
+    idx = [i for i, t in enumerate(h["time"]) if t[:10] == day and hour <= int(t[11:13]) < hour + 2]
+    rain = [h["precipitation"][i] for i in idx if h["precipitation"][i] is not None]
+    temp = [h["temperature_2m"][i] for i in idx if h["temperature_2m"][i] is not None]
     if not rain and not temp:
         return None
     return {"raceId": int(race.raceId), "rain": round(sum(rain), 2) if rain else None,
-            "air_temp": round(sum(temp) / len(temp), 1) if temp else None, "source": "forecast" if forecast else "archive"}
+            "air_temp": round(sum(temp) / len(temp), 1) if temp else None}
 
 
-def update_cache(races: pd.DataFrame, circuits: pd.DataFrame, max_new: int = 400) -> pd.DataFrame:
-    """Fetch weather for past races missing from the cache. Network errors leave the cache as it is."""
+def _query(lat: float, lon: float, start: str, end: str) -> str:
+    return urllib.parse.urlencode({"latitude": round(lat, 4), "longitude": round(lon, 4), "start_date": start,
+                                   "end_date": end, "hourly": "precipitation,temperature_2m", "timezone": "UTC"})
+
+
+def fetch_one(race, lat: float, lon: float, forecast: bool = False, timeout: int = 20) -> dict | None:
+    day, _ = _window(race)
+    base = config.WEATHER_FORECAST_URL if forecast else config.WEATHER_ARCHIVE_URL
+    row = _summarise(_get(f"{base}?{_query(lat, lon, day, day)}", timeout, retries=1 if forecast else 3)["hourly"], race)
+    return {**row, "source": "forecast" if forecast else "archive"} if row else None
+
+
+def update_cache(races: pd.DataFrame, circuits: pd.DataFrame, max_circuits: int = 200) -> pd.DataFrame:
+    """Fetch weather for past races missing from the cache: one archive request per circuit covering
+    all its races (about 40 requests for 2014 onward). Network errors keep the cache as it is."""
     cache = load_cache()
     have = set(cache.loc[cache.source == "archive", "raceId"])
     today = date.today().isoformat()
     todo = races[(races.year >= config.START_YEAR) & (races.date.astype(str) < today) & ~races.raceId.isin(have)]
     todo = todo.merge(circuits[["id", "latitude", "longitude"]], left_on="circuitId", right_on="id")
     new = []
-    for race in todo.head(max_new).itertuples():
+    for _, g in list(todo.groupby("circuitId"))[:max_circuits]:
+        first = g.iloc[0]
         try:
-            row = fetch_one(race, race.latitude, race.longitude)
-        except Exception as e:      # host blocked or offline: keep what we have
+            h = _get(f"{config.WEATHER_ARCHIVE_URL}?{_query(first.latitude, first.longitude, str(g.date.min())[:10], str(g.date.max())[:10])}", 120)["hourly"]
+        except Exception as e:      # host blocked, offline or out of quota: keep what we have
             log.warning("weather fetch failed (%s); keeping cached weather", e)
             break
-        if row:
-            new.append(row)
+        new += [{**row, "source": "archive"} for race in g.itertuples() if (row := _summarise(h, race))]
     if new:
         cache = pd.concat([cache[~cache.raceId.isin([r["raceId"] for r in new])], pd.DataFrame(new)], ignore_index=True)
         config.WEATHER_CACHE.parent.mkdir(parents=True, exist_ok=True)
@@ -93,7 +112,10 @@ def main():
     from . import data
     data.download()
     races = data._read("races").rename(columns={"id": "raceId"})
-    cache = update_cache(races, data._read("circuits"), max_new=10_000)
+    cache = update_cache(races, data._read("circuits"))
+    if not config.WEATHER_CACHE.exists():       # keep a file in place so the retrain workflow can commit it
+        config.WEATHER_CACHE.parent.mkdir(parents=True, exist_ok=True)
+        cache.reindex(columns=COLUMNS).to_csv(config.WEATHER_CACHE, index=False)
     print(f"{len(cache)} races with weather in {config.WEATHER_CACHE}")
 
 

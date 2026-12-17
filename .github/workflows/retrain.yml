@@ -3,6 +3,9 @@ on:
   schedule: [{ cron: "0 6 * * 1" }]   # Mondays, after the weekend's race is in F1DB
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   retrain:
     runs-on: ubuntu-latest
@@ -15,6 +18,9 @@ jobs:
       - name: Monitor the current champion on the newest races
         run: python -m f1predict.monitor --refresh-data
         continue-on-error: true
+      - name: Fill the race weather cache from Open-Meteo (only new races are fetched)
+        run: python -m f1predict.weather
+        continue-on-error: true
       - name: Retrain; promotes only if the evaluation gate passes
         run: python -m f1predict.train --refresh-data
       - name: Refresh monitoring report for the (possibly new) champion
@@ -22,5 +28,5 @@ jobs:
       - name: Commit new champion and reports
         run: |
           git config user.name "f1-retrain-bot"; git config user.email "actions@github.com"
-          git add models reports mlflow.db mlruns
+          git add models reports mlflow.db mlruns src/f1predict/assets/weather.csv
           git diff --cached --quiet || git commit -m "Weekly retrain $(date -u +%F)" && git push
