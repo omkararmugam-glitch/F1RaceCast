@@ -58,7 +58,7 @@ def _session_for(event) -> str | None:
     return "Practice 1" if "sprint" in fmt else "Practice 2"
 
 
-def update_cache(max_races: int = 60, pause: float = 2.0) -> pd.DataFrame:
+def update_cache(max_races: int = 60, pause: float = 2.0, budget_s: float = 1800) -> pd.DataFrame:
     import fastf1                        # optional dependency, only needed to refresh the cache
     from . import data
     fastf1.set_log_level("WARNING")
@@ -70,10 +70,14 @@ def update_cache(max_races: int = 60, pause: float = 2.0) -> pd.DataFrame:
     cache = load_cache()
     tried = set(cache.raceId)
     todo = races[~races.raceId.isin(tried)].sort_values("date", ascending=False).head(max_races)
-    new = []
+    new, t0 = [], time.monotonic()
     for year, group in todo.groupby("year"):
+        if time.monotonic() - t0 > budget_s:
+            break
         schedule = fastf1.get_event_schedule(int(year), include_testing=False)
         for race in group.itertuples():
+            if time.monotonic() - t0 > budget_s:      # keep the job short; the rest comes next run
+                break
             ev = schedule[schedule.EventDate.dt.strftime("%Y-%m-%d") == race.date]
             if ev.empty:                 # race day differs from the schedule's event date: match on round
                 ev = schedule[schedule.RoundNumber == race.round]

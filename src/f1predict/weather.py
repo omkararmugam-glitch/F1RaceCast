@@ -65,14 +65,15 @@ def _query(lat: float, lon: float, start: str, end: str) -> str:
                                    "end_date": end, "hourly": "precipitation,temperature_2m", "timezone": "UTC"})
 
 
-def fetch_one(race, lat: float, lon: float, forecast: bool = False, timeout: int = 20) -> dict | None:
+def fetch_one(race, lat: float, lon: float, forecast: bool = False, timeout: int = 20, retries: int = 3) -> dict | None:
     day, _ = _window(race)
     base = config.WEATHER_FORECAST_URL if forecast else config.WEATHER_ARCHIVE_URL
-    row = _summarise(_get(f"{base}?{_query(lat, lon, day, day)}", timeout, retries=1 if forecast else 3)["hourly"], race)
+    row = _summarise(_get(f"{base}?{_query(lat, lon, day, day)}", timeout, retries=1 if forecast else retries)["hourly"], race)
     return {**row, "source": "forecast" if forecast else "archive"} if row else None
 
 
-def update_cache(races: pd.DataFrame, circuits: pd.DataFrame, max_new: int = 1000, pause: float = 0.4) -> pd.DataFrame:
+def update_cache(races: pd.DataFrame, circuits: pd.DataFrame, max_new: int = 1000, pause: float = 0.4,
+                 budget_s: float = 300) -> pd.DataFrame:
     """Fetch weather for past races missing from the cache, one small request per race (Open-Meteo
     weighs multi-year requests heavily, so single days stay well inside the free limits). Stops after
     three failures in a row (host blocked, offline or out of quota) and keeps everything fetched so far."""
@@ -81,10 +82,12 @@ def update_cache(races: pd.DataFrame, circuits: pd.DataFrame, max_new: int = 100
     today = date.today().isoformat()
     todo = races[(races.year >= config.START_YEAR) & (races.date.astype(str) < today) & ~races.raceId.isin(have)]
     todo = todo.merge(circuits[["id", "latitude", "longitude"]], left_on="circuitId", right_on="id")
-    new, fails = [], 0
+    new, fails, t0 = [], 0, time.monotonic()
     for race in todo.head(max_new).itertuples():
+        if time.monotonic() - t0 > budget_s:      # the rest is fetched on the next run
+            break
         try:
-            row = fetch_one(race, race.latitude, race.longitude)
+            row = fetch_one(race, race.latitude, race.longitude, retries=1)
             fails = 0
         except Exception as e:
             fails += 1

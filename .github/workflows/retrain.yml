@@ -22,9 +22,11 @@ jobs:
         continue-on-error: true
       - name: Fill the race weather cache from Open-Meteo (only new races are fetched)
         run: python -m f1predict.weather
+        timeout-minutes: 10
         continue-on-error: true
       - name: Long-run practice pace and tyre compounds from FastF1 (only new races are fetched)
         run: pip install fastf1==3.10.0 && python -m f1predict.longrun --max-races ${{ inputs.max_races || 40 }}
+        timeout-minutes: 40
         continue-on-error: true
       - name: Retrain; promotes only if the evaluation gate passes
         run: python -m f1predict.train --refresh-data
