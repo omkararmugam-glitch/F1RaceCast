@@ -89,3 +89,19 @@ def test_rollback_roundtrip(tmp_path, monkeypatch):
     assert [e["action"] for e in registry.events()] == ["rollback", "promote"]
     with pytest.raises(registry.RegistryError):
         registry.promote(champ)
+
+
+def test_sprint_points_are_simulated(p):
+    s = p.simulate(2027, 0, 300)
+    assert s["sprints_left"] == 10                     # announced 2027 sprint weekends
+    total = sum(d["expected_points"] for d in s["drivers"])
+    assert total == pytest.approx(24 * 101 + 10 * 36, rel=0.01)   # every GP and sprint hands out all points
+
+
+def test_lineup_file_overrides_last_race(p, tmp_path, monkeypatch):
+    from f1predict import config, data
+    (tmp_path / "lineups.csv").write_text("year,driverId,constructorId\n" +
+                                          "".join(f"2027,{d},williams\n" for d in p.d.history.driverId.unique()[:12]))
+    monkeypatch.setattr(config, "WEATHER_CACHE", tmp_path / "weather.csv")
+    lu, src = data.lineup(p.d, 2027)
+    assert src == "your line-up file" and len(lu) == 12 and set(lu.constructorId) == {"williams"}

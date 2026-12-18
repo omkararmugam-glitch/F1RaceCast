@@ -1,0 +1,5 @@
+# Your own line-ups for a season F1DB does not list yet (used for upcoming-race forecasts and pre-season odds).
+# One row per race driver: year,driverId,constructorId using F1DB ids (e.g. max-verstappen, red-bull).
+# A season needs at least 10 rows to be used. F1DB's official entry list takes over automatically once
+# a season is published there, unless rows for that year are in this file.
+year,driverId,constructorId

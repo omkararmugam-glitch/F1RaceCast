@@ -3,7 +3,7 @@
 Take the standings after a given round, then play the rest of that season's calendar thousands of
 times. Each remaining race: the model's expected finish for every driver (grid = their recent
 average grid, form frozen at the snapshot) + random race-day noise + a chance of retiring based on
-driver and team reliability. Points use 25-18-15-12-10-8-6-4-2-1 (no sprints or bonus points).
+driver and team reliability. Points use 25-18-15-12-10-8-6-4-2-1, plus 8-7-6-5-4-3-2-1 on sprint weekends (no fastest-lap bonus).
 Only data up to the chosen round is used, so you can ask "what would the model have said then?".
 """
 from __future__ import annotations
@@ -18,6 +18,7 @@ DRIVER_SHOCK = 1.5       # season-long form change per driver (places), drawn on
 TEAM_SHOCK = 2.0         # season-long car development swing per team (places), shared by team-mates
 DNF_MIN, DNF_MAX = 0.03, 0.40
 POINTS = np.array([config.POINTS.get(i, 0) for i in range(1, 41)], dtype=float)
+SPRINT_POINTS = np.array([8, 7, 6, 5, 4, 3, 2, 1] + [0] * 32, dtype=float)
 
 
 class SimError(ValueError):
@@ -45,13 +46,17 @@ def season(model, d: data.F1Data, year: int, after_round: int, n_sims: int = 200
         raise SimError(f"{year} round {after_round} has no results")
     now = snap_st[(snap_st.year == year) & (snap_st["round"] == after_round)].set_index("driverId")
 
-    entrants = snap_race[["driverId", "constructorId"]].drop_duplicates("driverId")
+    if after_round == 0:            # pre-season: the season's line-up (your file or F1DB), else last race
+        entrants, _ = data.lineup(d, year)
+    else:
+        entrants = snap_race[["driverId", "constructorId"]].drop_duplicates("driverId")
     recent_grid = hist[hist.driverId.isin(entrants.driverId)].sort_values("date").groupby("driverId").grid.apply(lambda s: s.tail(5).mean())
-    entrants = entrants.assign(avg_grid=entrants.driverId.map(recent_grid)).sort_values("avg_grid")
+    entrants = entrants.assign(avg_grid=entrants.driverId.map(recent_grid)).sort_values("avg_grid", na_position="last")
     remaining = cal[cal["round"] > after_round]
 
-    rows = []
+    rows, sprint, n_sprints = [], {}, 0
     for k, race in enumerate(remaining.itertuples()):
+        sprint[-(k + 1)] = pd.notna(getattr(race, "sprintRaceDate", None))
         for g, e in enumerate(entrants.itertuples(), start=1):
             rows.append({"raceId": -(k + 1), "year": year, "round": int(race.round), "date": race.date,
                          "circuitId": race.circuitId, "circuitType": race.circuitType, "driverId": e.driverId,
@@ -72,7 +77,7 @@ def season(model, d: data.F1Data, year: int, after_round: int, n_sims: int = 200
         feat = features.build(pd.concat([hist, fut], ignore_index=True), snap_st, d.prior_starts)
         feat = feat[feat.raceId < 0]
         feat = feat.assign(expected=model.predict(feat))
-        for _rid, g in feat.groupby("raceId", sort=False):
+        for rid, g in feat.groupby("raceId", sort=False):
             g = g.set_index("driverId").reindex(drivers)
             exp = g.expected.values
             if hasattr(model, "predict_dnf"):        # retirement-risk model
@@ -83,6 +88,10 @@ def season(model, d: data.F1Data, year: int, after_round: int, n_sims: int = 200
             pos = score.argsort(1).argsort(1)                 # 0-based finishing position
             total += POINTS[pos]
             wins += pos == 0
+            if sprint.get(rid, False):      # sprint: a third of the distance, fewer retirements, 8-7-...-1
+                s_score = exp + shock + rng.normal(0, SIM_NOISE, (n_sims, n)) + (rng.random((n_sims, n)) < p_dnf / 3) * 100
+                total += SPRINT_POINTS[s_score.argsort(1).argsort(1)]
+                n_sprints += 1
     champ_rank = (-total).argsort(1).argsort(1)
     out = []
     for i, drv in enumerate(drivers):
@@ -105,4 +114,5 @@ def season(model, d: data.F1Data, year: int, after_round: int, n_sims: int = 200
                    "points": float(r.points)} for r in f.head(10).itertuples()]
     return {"year": year, "after_round": after_round, "rounds_left": int(len(remaining)), "last_round": last_round,
             "n_sims": n_sims, "drivers": out, "actual_final": actual,
-            "note": "Race points only (sprints and bonus points not simulated); current points include them."}
+            "sprints_left": n_sprints,
+            "note": "Grand Prix and sprint points are simulated (no fastest-lap bonus); current points include everything."}

@@ -28,8 +28,12 @@ def _lagged_roll(s: pd.Series, w: int) -> pd.Series:
 
 def build(history: pd.DataFrame, standings: pd.DataFrame, prior_starts: pd.Series) -> pd.DataFrame:
     df = history.sort_values(["date", "grid"]).reset_index(drop=True).copy()
+    # finishing places put on a 20-car scale before averaging over past races, then rescaled to this
+    # race's field, so form stays comparable when the grid grows (22 cars from 2026)
+    df["finish_n"] = (df.finish - 1) * 19 / (df.n_cars - 1).clip(lower=1) + 1
+    to_field = lambda v: (v - 1) * (df.n_cars - 1) / 19 + 1  # noqa: E731
     d = df.groupby("driverId", group_keys=False)
-    df["drv_form5"] = d.finish.apply(lambda s: _lagged_roll(s, 5))
+    df["drv_form5"] = to_field(d.finish_n.apply(lambda s: _lagged_roll(s, 5)))
     df["drv_pts5"] = d.pts.apply(lambda s: _lagged_roll(s, 5))
     df["drv_dnf10"] = d.dnf.apply(lambda s: _lagged_roll(s, 10))
     df["experience"] = d.cumcount() + prior_starts.reindex(df.driverId).fillna(0).values
@@ -38,12 +42,13 @@ def build(history: pd.DataFrame, standings: pd.DataFrame, prior_starts: pd.Serie
 
     df["team_key"] = df.constructorId.map(LINEAGE).fillna(df.constructorId)
     t = (df.groupby(["team_key", "raceId", "date"], as_index=False)
-           .agg(tf=("finish", "mean"), tp=("pts", "mean"), td=("dnf", "mean")).sort_values("date"))
+           .agg(tf=("finish_n", "mean"), tp=("pts", "mean"), td=("dnf", "mean")).sort_values("date"))
     tg = t.groupby("team_key", group_keys=False)
     t["team_form5"] = tg.tf.apply(lambda s: _lagged_roll(s, 5))
     t["team_pts5"] = tg.tp.apply(lambda s: _lagged_roll(s, 5))
     t["team_dnf10"] = tg.td.apply(lambda s: _lagged_roll(s, 10))
     df = df.merge(t[["team_key", "raceId", "team_form5", "team_pts5", "team_dnf10"]], on=["team_key", "raceId"], how="left")
+    df["team_form5"] = (df.team_form5 - 1) * (df.n_cars - 1) / 19 + 1
 
     # race-level history: tyre wear (pit stops per car) and retirements at this circuit, team pit-crew speed
     r = (df.groupby(["raceId", "date", "circuitId"], as_index=False)
@@ -64,7 +69,8 @@ def build(history: pd.DataFrame, standings: pd.DataFrame, prior_starts: pd.Serie
     df.loc[df.rain.isna(), "drv_wet_gain"] = np.nan
 
     df = df.sort_values("date")
-    df["drv_circuit"] = df.groupby(["driverId", "circuitId"]).finish.transform(lambda s: s.shift(1).expanding().mean())
+    df["drv_circuit"] = df.groupby(["driverId", "circuitId"]).finish_n.transform(lambda s: s.shift(1).expanding().mean())
+    df["drv_circuit"] = (df.drv_circuit - 1) * (df.n_cars - 1) / 19 + 1
 
     st = standings[["year", "round", "driverId", "positionNumber"]].rename(columns={"positionNumber": "champ_pos"})
     df = df.merge(st.assign(round=st["round"] + 1), on=["year", "round", "driverId"], how="left")
@@ -88,7 +94,11 @@ def build(history: pd.DataFrame, standings: pd.DataFrame, prior_starts: pd.Serie
     df["fp_gap"] = (df.fp_ms / df.groupby("raceId").fp_ms.transform("min") - 1).clip(upper=0.1) * 100
     tf = df.groupby(["raceId", "constructorId"]).fp_ms
     df["teammate_fp_gap"] = np.where(tf.transform("size") == 2, (df.fp_ms / tf.transform("min") - 1).clip(upper=0.05) * 100, np.nan)
-    df["fp_vs_quali"] = df.fp_gap - df.quali_gap        # positive = qualified better than practice suggested
+    df["fp_vs_quali"] = df.fp_gap - df.quali_gap
+    # long-run (race-simulation) pace in practice: % slower than the best long run of the weekend
+    df["longrun_gap"] = (df.longrun_ms / df.groupby("raceId").longrun_ms.transform("min") - 1).clip(upper=0.06) * 100
+    tl = df.groupby(["raceId", "constructorId"]).longrun_ms
+    df["teammate_longrun_gap"] = np.where(tl.transform("count") == 2, (df.longrun_ms / tl.transform("min") - 1).clip(upper=0.04) * 100, np.nan)        # positive = qualified better than practice suggested
     # grid penalty: started further back than qualified (positive = penalty)
     df["grid_penalty"] = df.grid - df.quali_pos
     df = df.fillna(FILL)

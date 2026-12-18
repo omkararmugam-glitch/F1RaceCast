@@ -325,7 +325,7 @@ elif page == "Season simulator":
     st.title("Season simulator")
     st.caption("Starts from the real standings after the chosen round and replays the rest of the calendar thousands of times: "
                "the model's expected finish for every driver, race-day randomness, retirement risk, and season-long form swings. "
-               "Only data up to that round is used. Race points only (no sprints or bonus points).")
+               "Only data up to that round is used. Grand Prix and sprint points are simulated (no fastest-lap bonus).")
     c1, c2, c3 = st.columns([1, 3, 1])
     known = p.seasons()
     future = sorted({r["year"] for r in p.upcoming()} - set(known), reverse=True)
@@ -553,6 +553,8 @@ else:
             with st.spinner("Training (about 30 seconds)…"):
                 mods["train"].run(params={"learning_rate": lr, "max_depth": depth}, promote="never")
             st.rerun()
+    st.caption("On Streamlit Cloud, challengers and switches made here last until the app restarts. "
+               "The weekly GitHub job commits the official champion and its archive, so those survive restarts.")
     ev = reg.events(5)
     if ev:
         st.caption("Recent switches: " + "; ".join(f"{e['action']} to {e['run_id'][:8]} ({e['at'][:16]})" for e in ev))

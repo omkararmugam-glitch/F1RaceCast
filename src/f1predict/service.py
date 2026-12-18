@@ -112,15 +112,16 @@ class Predictor:
                  "source": "announced calendar" if getattr(r, "bundled", False) is True else "F1DB"}
                 for r in cal.itertuples()]
 
-    def projected_grid(self, n_recent: int = 5) -> list[dict]:
-        """Entry list of the latest race, ordered by each driver's average starting slot over recent races
-        (a stand-in for qualifying until real qualifying results exist)."""
+    def projected_grid(self, year: int | None = None, n_recent: int = 5) -> list[dict]:
+        """The season's line-up ordered by each driver's average starting slot over recent races
+        (a stand-in for qualifying until real qualifying results exist). Rookies start at the back."""
         done = self.d.history[self.d.history.finish.notna()]
-        last = done[done.raceId == done.sort_values("date").raceId.iloc[-1]]
-        recent = done[done.driverId.isin(last.driverId)].sort_values("date").groupby("driverId").grid.apply(lambda s: s.tail(n_recent).mean())
-        order = last.assign(avg=last.driverId.map(recent)).sort_values("avg")
+        year = year or int(done.year.max())
+        entry, self._lineup_source = data.lineup(self.d, year)
+        recent = done[done.driverId.isin(entry.driverId)].sort_values("date").groupby("driverId").grid.apply(lambda s: s.tail(n_recent).mean())
+        order = entry.assign(avg=entry.driverId.map(recent)).sort_values("avg", na_position="last")
         return [{"driverId": x.driverId, "constructorId": x.constructorId, "grid": i,
-                 "avg_grid": round(float(x.avg), 1)} for i, x in enumerate(order.itertuples(), start=1)]
+                 "avg_grid": None if pd.isna(x.avg) else round(float(x.avg), 1)} for i, x in enumerate(order.itertuples(), start=1)]
 
     def predict_upcoming(self, race_id: int, entries: list[dict] | None = None) -> dict:
         race = next((r for r in self.upcoming() if r["raceId"] == race_id), None)
@@ -131,12 +132,15 @@ class Predictor:
         wx = weather.forecast(pd.Series({"raceId": race_id, "date": race["date"], "time": row.get("time")}), lat, lon) \
             if lat is not None else None
         custom = bool(entries)
-        entries = entries or self.projected_grid()
+        entries = entries or self.projected_grid(race["year"])
+        source = "your grid" if custom else self._lineup_source
         res = self.predict_custom(race["circuitId"], entries, year=race["year"], rnd=race["round"], date=race["date"], wx=wx)
         res.update(name=race["name"], date=race["date"], raceId=race_id, source=race["source"],
                    grid_source="your grid" if custom else "projected from recent qualifying",
-                   weather=wx, lineup_note="Line-up = the most recent race's drivers and teams. Edit it in the grid builder for "
-                                           "driver changes. Once qualifying is published in F1DB, the race appears under Race predictions.")
+                   weather=wx, lineup_source=source,
+                   lineup_note=f"Line-up from: {source}." + (" Driver moves for this season are not in the data yet: add them in "
+                               "src/f1predict/assets/lineups.csv." if source == "most recent race" else "")
+                               + " Once results are published in F1DB, the race appears under Race predictions.")
         return res
 
     def live_record(self) -> dict:

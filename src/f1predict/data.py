@@ -57,6 +57,7 @@ class F1Data:
     prior_starts: pd.Series      # starts before START_YEAR, per driver
     races: pd.DataFrame          # race calendar incl. future races without results
     names: dict                  # id -> display name for drivers, constructors, circuits
+    entrants: pd.DataFrame | None = None   # season entry lists from F1DB (year, driverId, constructorId)
 
 
 def load() -> F1Data:
@@ -81,6 +82,9 @@ def load() -> F1Data:
     stops = ps.groupby(["raceId", "driverId"]).agg(n_stops=("stop", "max"), pit_ms=("timeMillis", "median")).reset_index()
     df = df.merge(stops, on=["raceId", "driverId"], how="left")
     df = df.merge(weather.load_cache()[["raceId", "rain", "air_temp"]], on="raceId", how="left")
+    lr = pd.read_csv(config.WEATHER_CACHE.parent / "longrun.csv") if (config.WEATHER_CACHE.parent / "longrun.csv").exists() else None
+    if lr is not None and len(lr):
+        df = df.merge(lr.dropna(subset=["driverId"])[["raceId", "driverId", "longrun_ms"]], on=["raceId", "driverId"], how="left")
     df = clean(df)
 
     standings = _read("races-driver-standings")[["year", "round", "driverId", "positionNumber", "points"]]
@@ -94,7 +98,29 @@ def load() -> F1Data:
     }
     circuits = _read("circuits").set_index("id")
     names["circuit_latlon"] = circuits[["latitude", "longitude"]].apply(tuple, axis=1).to_dict()
-    return F1Data(df, standings, prior, races, names)
+    ent = _read("seasons-entrants-drivers")
+    ent = ent[ent.year >= config.START_YEAR]
+    ent = ent[~ent.testDriver.astype(str).str.lower().eq("true")][["year", "driverId", "constructorId"]]
+    return F1Data(df, standings, prior, races, names, ent)
+
+
+def lineup(d: F1Data, year: int) -> tuple[pd.DataFrame, str]:
+    """Drivers and teams for `year`: your own file (assets/lineups.csv), else the F1DB entry list,
+    else the most recent race. Returns (driverId, constructorId) rows and where they came from."""
+    path = config.WEATHER_CACHE.parent / "lineups.csv"
+    if path.exists():
+        own = pd.read_csv(path, comment="#")
+        own = own[own.year == year]
+        if len(own) >= 10:
+            return own[["driverId", "constructorId"]].drop_duplicates("driverId"), "your line-up file"
+    if d.entrants is not None:
+        ent = d.entrants[d.entrants.year == year]
+        if len(ent) >= 10:
+            # a driver who switched team mid-season is listed twice: keep the latest team
+            return ent.drop_duplicates("driverId", keep="last")[["driverId", "constructorId"]], "F1DB entry list"
+    done = d.history[d.history.finish.notna()]
+    last = done[done.raceId == done.sort_values("date").raceId.iloc[-1]]
+    return last[["driverId", "constructorId"]].drop_duplicates("driverId"), "most recent race"
 
 
 def add_bundled_calendar(races: pd.DataFrame, circuits: pd.DataFrame) -> pd.DataFrame:
@@ -108,7 +134,8 @@ def add_bundled_calendar(races: pd.DataFrame, circuits: pd.DataFrame) -> pd.Data
         return races
     ctype = circuits.set_index("id")["type"]
     cal = cal.assign(raceId=900_000 + cal.year * 100 + cal["round"], circuitType=cal.circuitId.map(ctype).fillna("RACE"),
-                     officialName=cal.gpName + " Grand Prix", time=None, laps=float("nan"), bundled=True)
+                     officialName=cal.gpName + " Grand Prix", time=None, laps=float("nan"), bundled=True,
+                     sprintRaceDate=(pd.to_datetime(cal.date) - pd.Timedelta(days=1)).dt.strftime("%Y-%m-%d").where(cal.sprint == 1))
     return pd.concat([races, cal.drop(columns=["sprint"])], ignore_index=True)
 
 
@@ -123,7 +150,7 @@ def clean(df: pd.DataFrame) -> pd.DataFrame:
     key = pd.to_numeric(df.gridPositionNumber, errors="coerce").fillna(1000) + (qual.fillna(99) / 1000 if qual is not None else 0)
     df["grid"] = key.groupby(df.raceId).rank(method="first").astype(float)
     df["quali_pos"] = qual.groupby(df.raceId).rank(method="first") if qual is not None else float("nan")
-    for col in ("quali_ms", "fp_ms", "n_stops", "pit_ms", "rain", "air_temp"):
+    for col in ("quali_ms", "fp_ms", "n_stops", "pit_ms", "rain", "air_temp", "longrun_ms"):
         if col not in df:
             df[col] = float("nan")
     if "positionDisplayOrder" in df:

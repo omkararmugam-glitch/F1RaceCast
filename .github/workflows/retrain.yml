@@ -2,6 +2,8 @@ name: weekly retrain and monitor
 on:
   schedule: [{ cron: "0 6 * * 1" }]   # Mondays, after the weekend's race is in F1DB
   workflow_dispatch:
+    inputs:
+      max_races: { description: "FastF1 races to fetch this run (backfill)", default: "40" }
 
 permissions:
   contents: write
@@ -21,6 +23,9 @@ jobs:
       - name: Fill the race weather cache from Open-Meteo (only new races are fetched)
         run: python -m f1predict.weather
         continue-on-error: true
+      - name: Long-run practice pace and tyre compounds from FastF1 (only new races are fetched)
+        run: pip install fastf1==3.10.0 && python -m f1predict.longrun --max-races ${{ inputs.max_races || 40 }}
+        continue-on-error: true
       - name: Retrain; promotes only if the evaluation gate passes
         run: python -m f1predict.train --refresh-data
       - name: Refresh monitoring report for the (possibly new) champion
@@ -30,5 +35,5 @@ jobs:
       - name: Commit new champion and reports
         run: |
           git config user.name "f1-retrain-bot"; git config user.email "actions@github.com"
-          git add models reports mlflow.db mlruns src/f1predict/assets/weather.csv
+          git add models reports mlflow.db mlruns src/f1predict/assets
           git diff --cached --quiet || git commit -m "Weekly retrain $(date -u +%F)" && git push

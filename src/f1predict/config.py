@@ -25,10 +25,13 @@ FEATURES = ["grid", "grid_frac", "n_cars", "drv_form5", "drv_pts5", "drv_dnf10",
             "teammate_gap", "round", "street", "quali_gap", "teammate_quali_gap", "grid_penalty",
             "fp_gap", "teammate_fp_gap", "fp_vs_quali",
             # strategy / tyre wear (from pit-stop history) and weather (Open-Meteo, NaN when unknown)
-            "circuit_stops", "team_pit5", "circuit_dnf", "rain", "air_temp", "drv_wet_gain"]
+            "circuit_stops", "team_pit5", "circuit_dnf", "rain", "air_temp", "drv_wet_gain",
+            # long-run race pace from practice (FastF1, NaN when not cached)
+            "longrun_gap", "teammate_longrun_gap"]
 # Weekend-session features (qualifying and practice times). Only known when real timing exists;
 # a second estimator covers rows without them (custom grids, uploads).
-QUALI_FEATURES = ["quali_gap", "teammate_quali_gap", "grid_penalty", "fp_gap", "teammate_fp_gap", "fp_vs_quali"]
+QUALI_FEATURES = ["quali_gap", "teammate_quali_gap", "grid_penalty", "fp_gap", "teammate_fp_gap", "fp_vs_quali",
+                  "longrun_gap", "teammate_longrun_gap"]
 
 FEATURE_LABELS = {
     "grid": "Grid slot", "grid_frac": "Grid slot (share of field)", "n_cars": "Field size", "drv_form5": "Driver finishes (last 5)",
@@ -40,7 +43,8 @@ FEATURE_LABELS = {
     "grid_penalty": "Grid penalty", "fp_gap": "Practice pace", "teammate_fp_gap": "Practice gap to team-mate",
     "fp_vs_quali": "Practice vs qualifying pace", "circuit_stops": "Tyre wear at this circuit (pit stops)",
     "team_pit5": "Team pit-stop speed", "circuit_dnf": "Retirements at this circuit", "rain": "Rain",
-    "air_temp": "Air temperature", "drv_wet_gain": "Driver in wet races"}
+    "air_temp": "Air temperature", "drv_wet_gain": "Driver in wet races", "longrun_gap": "Long-run race pace (practice)",
+    "teammate_longrun_gap": "Long-run pace vs team-mate"}
 
 # Retirement-risk model (classifier for "does not finish")
 # Logistic regression: retirements are mostly random, so a simple, well-calibrated model beats boosting here

@@ -167,7 +167,8 @@ def simulate_season(year: int, after_round: int, n: int = 2000):
 def upcoming():
     """Races without results yet, including next season from the announced calendar."""
     p = predictor()
-    return {"races": p.upcoming(), "projected_grid": p.projected_grid()}
+    up = p.upcoming()
+    return {"races": up, "projected_grid": p.projected_grid(up[0]["year"] if up else None)}
 
 
 @app.post("/api/upcoming/{race_id}/prediction")

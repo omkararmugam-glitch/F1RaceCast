@@ -84,11 +84,12 @@ F1DB open data ─► features ─► train + tune ─► evaluate on held-out s
 - **Data:** [F1DB](https://github.com/f1db/f1db), every F1 race, refreshed after each Grand Prix. Hybrid era (2014+).
   Weather from [Open-Meteo](https://open-meteo.com) (cached in `src/f1predict/assets/weather.csv`).
 - **Target:** places gained or lost versus the grid. Drivers are ranked by grid + predicted change, and
-  points follow from that order (25-18-15-12-10-8-6-4-2-1; no sprints or bonus points).
+  points follow from that order (25-18-15-12-10-8-6-4-2-1). The season simulator adds sprint points (8-7-6-5-4-3-2-1).
 - **Features** (only from earlier races, plus this weekend's practice and qualifying): practice and
   qualifying pace vs pole and team-mate, grid penalty, recent driver and team form, reliability, history
   at the circuit, championship position, experience, tyre wear at the circuit (pit stops), team pit-stop
-  speed, rain and temperature, wet-weather record.
+  speed, rain and temperature, wet-weather record, long-run race pace in practice (FastF1). Past finishing
+  places are put on a common scale before averaging, so form stays comparable as the grid grows (22 cars from 2026).
 - **Model:** scikit-learn `HistGradientBoostingRegressor` (absolute-error loss), plus a second model for
   grids without timing data and a logistic regression for retirement risk.
 - **Explanations:** for each feature, how many places the prediction changes if that one value were typical
@@ -106,7 +107,7 @@ F1DB open data ─► features ─► train + tune ─► evaluate on held-out s
 | Drift monitoring: PSI per feature for the last 10 races; live accuracy on races newer than the model | `src/f1predict/monitor.py` → `reports/monitoring.json` |
 | Prediction log with the model run id | `reports/prediction_log.jsonl` |
 | CI: unit tests, train with `--fail-on-gate`, API tests | `.github/workflows/ci.yml` |
-| Weekly retraining: refresh data and weather → monitor → retrain → gate → score saved forecasts → save new forecasts → commit | `.github/workflows/retrain.yml` |
+| Weekly retraining: refresh data, weather and FastF1 long-run pace → monitor → retrain → gate → score saved forecasts → save new forecasts → commit (run it any time from the Actions tab) | `.github/workflows/retrain.yml` |
 | Live track record: append-only forecast ledger scored on real results | `src/f1predict/ledger.py` → `reports/forecasts/` |
 
 Set `F1_ADMIN_TOKEN` to require an `X-Admin-Token` header for promote, rollback and challenger training.
@@ -182,9 +183,8 @@ notebooks/       the original exploration notebook
 
 ## Limits and next ideas
 
-- Tyre compounds and long-run race pace need FastF1/OpenF1 lap data, not used yet.
-- 2027 line-ups are taken from the last 2026 race until F1DB has the new season; edit them in the grid builder.
-- Sprint races and bonus points are not modelled.
-- The 2026 grid grew to 22 cars, which the drift monitor flags; form features could be normalised by field size.
+- Long-run pace and tyre compounds (`src/f1predict/longrun.py`) are fetched from FastF1 by the GitHub job, about 40 races per run, so the history fills in over a few runs.
+- 2027 line-ups come from `src/f1predict/assets/lineups.csv` if you fill it in, else F1DB's entry list once published, else the last 2026 race.
+- Sprint results are simulated with the Grand Prix model, not a dedicated sprint model; fastest-lap bonuses are not modelled.
 
 Data: [F1DB](https://github.com/f1db/f1db) (CC BY 4.0). Not affiliated with Formula 1.

@@ -72,27 +72,34 @@ def fetch_one(race, lat: float, lon: float, forecast: bool = False, timeout: int
     return {**row, "source": "forecast" if forecast else "archive"} if row else None
 
 
-def update_cache(races: pd.DataFrame, circuits: pd.DataFrame, max_circuits: int = 200) -> pd.DataFrame:
-    """Fetch weather for past races missing from the cache: one archive request per circuit covering
-    all its races (about 40 requests for 2014 onward). Network errors keep the cache as it is."""
+def update_cache(races: pd.DataFrame, circuits: pd.DataFrame, max_new: int = 1000, pause: float = 0.4) -> pd.DataFrame:
+    """Fetch weather for past races missing from the cache, one small request per race (Open-Meteo
+    weighs multi-year requests heavily, so single days stay well inside the free limits). Stops after
+    three failures in a row (host blocked, offline or out of quota) and keeps everything fetched so far."""
     cache = load_cache()
     have = set(cache.loc[cache.source == "archive", "raceId"])
     today = date.today().isoformat()
     todo = races[(races.year >= config.START_YEAR) & (races.date.astype(str) < today) & ~races.raceId.isin(have)]
     todo = todo.merge(circuits[["id", "latitude", "longitude"]], left_on="circuitId", right_on="id")
-    new = []
-    for _, g in list(todo.groupby("circuitId"))[:max_circuits]:
-        first = g.iloc[0]
+    new, fails = [], 0
+    for race in todo.head(max_new).itertuples():
         try:
-            h = _get(f"{config.WEATHER_ARCHIVE_URL}?{_query(first.latitude, first.longitude, str(g.date.min())[:10], str(g.date.max())[:10])}", 120)["hourly"]
-        except Exception as e:      # host blocked, offline or out of quota: keep what we have
-            log.warning("weather fetch failed (%s); keeping cached weather", e)
-            break
-        new += [{**row, "source": "archive"} for race in g.itertuples() if (row := _summarise(h, race))]
+            row = fetch_one(race, race.latitude, race.longitude)
+            fails = 0
+        except Exception as e:
+            fails += 1
+            log.warning("weather fetch failed for race %s (%s)", race.raceId, e)
+            if fails >= 3:
+                break
+            continue
+        if row:
+            new.append(row)
+        time.sleep(pause)
     if new:
         cache = pd.concat([cache[~cache.raceId.isin([r["raceId"] for r in new])], pd.DataFrame(new)], ignore_index=True)
         config.WEATHER_CACHE.parent.mkdir(parents=True, exist_ok=True)
         cache.sort_values("raceId").to_csv(config.WEATHER_CACHE, index=False)
+    log.info("weather: %d new races, %d cached", len(new), len(cache))
     return cache
 
 
