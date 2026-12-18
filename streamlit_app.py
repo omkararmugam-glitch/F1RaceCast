@@ -25,7 +25,7 @@ import f1predict  # noqa: E402
 PKG = ROOT / "src" / "f1predict"
 # Reload order: each module after the modules it imports.
 MODULES = ["config", "weather", "data", "features", "metrics", "model", "train", "registry", "monitor", "explain",
-           "simulate", "upload", "service"]
+           "simulate", "upload", "ledger", "service"]
 
 st.set_page_config(page_title="F1 Race Predictor", page_icon="🏁", layout="wide")
 
@@ -243,6 +243,26 @@ elif page == "Next races":
                                "Pred pts": df.predicted_points, "Retire risk": [f"{x:.0%}" for x in df.retire_risk],
                                "Why (main factors)": [why(r.get("factors")) for r in rows]}),
                  hide_index=True, width="stretch", height=36 * (len(df) + 1))
+
+    st.markdown("##### Live track record")
+    st.caption("Forecasts are saved before each race (weekly, committed to git so the timestamp is provable) and scored once the result is in.")
+    rec = p.live_record()
+    expect = ("Back-test on 2025–26 for what to expect: pre-qualifying forecasts get head-to-head right about 77% of the time "
+              "(finishers), race-day predictions with the real grid about 83%.")
+    if not rec["races"]:
+        st.info((f"{rec['snapshots']} forecasts saved so far (first on {rec['first_snapshot']}). " if rec["snapshots"] else "No forecasts saved yet. ")
+                + "The first score appears after the next race's result is published. " + expect)
+    else:
+        parts = [("Pre-qualifying forecast", rec["pre_qualifying"]), ("Race-day (real grid)", rec["race_day"])]
+        st.dataframe(pd.DataFrame([{"Prediction": n, "Head-to-head": f"{x['model']['head_to_head_finishers_acc']:.0%}",
+                                    "Baseline": f"{x['baseline']['head_to_head_finishers_acc']:.0%} ({x['baseline_name']})",
+                                    "Position error": round(x["model"]["position_mae"], 2), "Baseline error": round(x["baseline"]["position_mae"], 2),
+                                    "Winner": f"{x['model']['winner_hit']:.0%}"} for n, x in parts if x]), hide_index=True, width="stretch")
+        st.dataframe(pd.DataFrame([{"Race": f"{x['year']} R{x['round']} · {x['race']}", "Forecast saved": x["forecast_made"],
+                                    "Predicted winner": x["predicted_winner"], "Actual winner": x["actual_winner"],
+                                    "Head-to-head": f"{x['pre_qualifying']['head_to_head_finishers_acc']:.0%}"} for x in rec["races"]]),
+                     hide_index=True, width="stretch")
+        st.caption(f"{rec['pending']} saved race(s) still waiting for results. {expect}")
 
 # ------------------------------------------------------------------ grid builder
 elif page == "Grid builder":

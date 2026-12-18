@@ -1,7 +1,7 @@
 PY ?= python
 export PYTHONPATH := src:.
 
-.PHONY: install data train evaluate monitor serve mlflow test docker clean
+.PHONY: install data train evaluate monitor ledger serve mlflow test docker clean
 
 install:        ## install dependencies
 	$(PY) -m pip install -r requirements-dev.txt
@@ -18,6 +18,9 @@ evaluate:       ## train + evaluate only (no promotion); exits 1 if the gate fai
 monitor:        ## drift + live-accuracy report -> reports/monitoring.json
 	$(PY) -m f1predict.monitor
 
+ledger:         ## score saved forecasts on new results, save forecasts for the next races
+	$(PY) -m f1predict.ledger
+
 serve:          ## API + frontend on http://localhost:8000
 	$(PY) -m uvicorn api.main:app --host 0.0.0.0 --port 8000 --reload
 
@@ -31,4 +34,5 @@ docker:
 	docker compose up --build
 
 clean:
-	rm -rf data models reports mlflow.db mlruns
+	rm -rf data models mlflow.db mlruns
+	find reports -mindepth 1 -maxdepth 1 ! -name forecasts -exec rm -rf {} +   # keep the forecast ledger

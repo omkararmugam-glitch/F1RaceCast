@@ -6,7 +6,7 @@ from datetime import timedelta
 
 import pandas as pd
 
-from . import config, data, explain, features, metrics, registry, simulate, upload, weather
+from . import config, data, explain, features, ledger, metrics, registry, simulate, upload, weather
 from .train import current_champion
 
 
@@ -137,6 +137,10 @@ class Predictor:
                    weather=wx, lineup_note="Line-up = the most recent race's drivers and teams. Edit it in the grid builder for "
                                            "driver changes. Once qualifying is published in F1DB, the race appears under Race predictions.")
         return res
+
+    def live_record(self) -> dict:
+        """Saved pre-race forecasts scored against real results (see ledger.py)."""
+        return ledger.score(self)
 
     def models(self) -> dict:
         return {"versions": registry.versions(), "events": registry.events()}

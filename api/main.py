@@ -181,6 +181,12 @@ def upcoming_prediction(race_id: int, body: UpcomingRace | None = None):
     return res
 
 
+@app.get("/api/live-record")
+def live_record():
+    """Track record on real races: predictions saved before each race, scored after it."""
+    return predictor().live_record()
+
+
 @app.get("/api/models")
 def models():
     """Every served or challenger model with its held-out test metrics, for side-by-side comparison."""

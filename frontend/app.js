@@ -492,6 +492,26 @@ async function initNext() {
   $("#next-rounds").innerHTML = upcomingRaces.map((r, i) => `<button class="round ${i ? "" : "on"}" data-id="${r.raceId}" title="${esc(r.name)} · ${r.date}"><b>${r.year === upcomingRaces[0].year ? "" : `${String(r.year).slice(2)}·`}R${r.round}</b><span>${esc(r.name.slice(0, 12))}</span></button>`).join("");
   $$("#next-rounds .round").forEach((b) => b.onclick = () => { $$("#next-rounds .round").forEach((x) => x.classList.toggle("on", x === b)); loadNext(+b.dataset.id); });
   loadNext(upcomingRaces[0].raceId);
+  loadLiveRecord();
+}
+async function loadLiveRecord() {
+  let r; try { r = await api("/live-record"); } catch (e) { return; }
+  const el = $("#live-record");
+  const expect = `Back-test on 2025–26 for what to expect: pre-qualifying forecasts get head-to-head right about 77% of the time (finishers), race-day predictions with the real grid about 83%.`;
+  if (!r.races.length) {
+    el.innerHTML = `<p class="small">${r.snapshots ? `<b>${r.snapshots}</b> forecasts saved so far (first on ${esc(r.first_snapshot)}), each before its race.` : "No forecasts saved yet."}
+      The first score appears after the next race's result is published (the weekly update runs on Mondays).</p><p class="muted small">${expect}</p>`;
+    return;
+  }
+  const row = (label, part) => part ? `<tr><td><b>${label}</b><div class="muted small">vs ${esc(part.baseline_name)}</div></td>
+    <td class="num"><b>${pct(part.model.head_to_head_finishers_acc)}</b></td><td class="num muted">${pct(part.baseline.head_to_head_finishers_acc)}</td>
+    <td class="num">${part.model.position_mae.toFixed(2)}</td><td class="num muted">${part.baseline.position_mae.toFixed(2)}</td><td class="num">${pct(part.model.winner_hit)}</td></tr>` : "";
+  el.innerHTML = `<table class="plain acc"><thead><tr><th>${r.races.length} race(s) scored</th><th class="num">Head-to-head</th><th class="num">Baseline</th><th class="num">Position error</th><th class="num">Baseline</th><th class="num">Winner</th></tr></thead><tbody>
+    ${row("Pre-qualifying forecast", r.pre_qualifying)}${row("Race-day (real grid)", r.race_day)}</tbody></table>
+    <table class="plain" style="margin-top:.8rem"><thead><tr><th>Race</th><th>Forecast saved</th><th>Predicted winner</th><th>Actual winner</th><th class="num">Head-to-head</th></tr></thead><tbody>` +
+    r.races.map((x) => `<tr><td>${x.year} R${x.round} · ${esc(x.race)}</td><td class="muted">${esc(x.forecast_made)}</td><td>${esc(x.predicted_winner)}</td>
+      <td>${x.predicted_winner === x.actual_winner ? "✓ " : ""}${esc(x.actual_winner)}</td><td class="num">${pct(x.pre_qualifying.head_to_head_finishers_acc)}</td></tr>`).join("") +
+    `</tbody></table><p class="muted small" style="margin-top:.6rem">${r.pending} saved race(s) still waiting for results. ${expect}</p>`;
 }
 async function loadNext(id) {
   $("#next-title").textContent = "Predicting…";

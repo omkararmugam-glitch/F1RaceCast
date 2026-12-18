@@ -24,7 +24,7 @@ monitoring, one-click rollback and weekly retraining.
 | Page | What it does |
 |---|---|
 | **Race** | Predicted vs actual podium, biggest surprises, grid → predicted → actual chart, full classification with retirement risk and the main "why" factors |
-| **Next races** | Pre-qualifying forecast for every upcoming race, including all 24 rounds of 2027, with weather forecast when in range |
+| **Next races** | Pre-qualifying forecast for every upcoming race, including all 24 rounds of 2027, with weather forecast when in range, plus the live track record on real races |
 | **Grid builder** | Drag drivers into any starting order on any circuit; the prediction updates live |
 | **Season simulator** | Replays the rest of a season thousands of times for title odds, expected points and wins (also pre-season 2027) |
 | **Test a dataset** | Upload a CSV of races and score the model against the grid-only baseline |
@@ -51,6 +51,20 @@ Train 2014–2023, tune on 2024, **test on 2025–2026: 47 races never seen in t
 |---|---|
 | Retirement risk (logistic regression) | Brier 0.113 vs 0.118 for the average rate, AUC 0.66. Of the cars it rates riskiest, 35% retired (average 14%) |
 | Season simulator | Back-tested on every season since 2014 from a third, half and two thirds of the way through: the favourite became champion 72% of the time |
+
+### Live track record on real races
+
+Back-tests can flatter a model, so F1RaceCast also keeps score in public. Every week it saves its forecast
+for the next races to `reports/forecasts/ledger.csv` **before they happen**. The file is append-only and
+committed, so git history proves when each forecast was made. Once a result is in F1DB, the race is
+scored twice:
+
+- **Pre-qualifying forecast:** the saved prediction exactly as made, vs "finish in projected-grid order".
+- **Race-day:** the real grid fed to the newest stored model trained before the race, vs "finish = grid".
+
+The 2027 season's 24 forecasts were saved on 2026-12-18. For reference, a back-test on 2025–26 gives about
+77% head-to-head accuracy (finishers) for pre-qualifying forecasts and 83% race-day. See the **Next races**
+page, `GET /api/live-record`, or `python -m f1predict.ledger score`.
 
 **Why not higher?** About 14% of cars retire, and crashes, safety cars and strategy are unknown before the
 start. The starting grid already explains most of the result; the model's gain over it (about 0.13–0.18
@@ -92,7 +106,8 @@ F1DB open data ─► features ─► train + tune ─► evaluate on held-out s
 | Drift monitoring: PSI per feature for the last 10 races; live accuracy on races newer than the model | `src/f1predict/monitor.py` → `reports/monitoring.json` |
 | Prediction log with the model run id | `reports/prediction_log.jsonl` |
 | CI: unit tests, train with `--fail-on-gate`, API tests | `.github/workflows/ci.yml` |
-| Weekly retraining: refresh data and weather → monitor → retrain → gate → commit | `.github/workflows/retrain.yml` |
+| Weekly retraining: refresh data and weather → monitor → retrain → gate → score saved forecasts → save new forecasts → commit | `.github/workflows/retrain.yml` |
+| Live track record: append-only forecast ledger scored on real results | `src/f1predict/ledger.py` → `reports/forecasts/` |
 
 Set `F1_ADMIN_TOKEN` to require an `X-Admin-Token` header for promote, rollback and challenger training.
 
@@ -117,7 +132,8 @@ make train          # download data, train, evaluate, promote  (~20 s)
 make monitor        # drift / live-accuracy report
 make serve          # http://localhost:8000
 make mlflow         # http://localhost:5000
-make test           # 31 tests
+make ledger         # score saved forecasts, save the next ones
+make test           # 34 tests
 ```
 
 **Streamlit:** `streamlit run streamlit_app.py`. To publish it for free, go to
@@ -146,6 +162,7 @@ Optional: `finish` (DNF / Ret allowed; needed for scoring), `team`, `race`, `yea
 | POST | `/api/evaluate` | score the model on an uploaded CSV (raw body) |
 | GET | `/api/sample-dataset` | example CSV |
 | GET | `/api/model` | model card |
+| GET | `/api/live-record` | saved pre-race forecasts scored against real results |
 | GET | `/api/models` | all model versions with test metrics |
 | POST | `/api/models/{run_id}/promote` | serve that model (rollback or promote) |
 | POST | `/api/models/challenger` | train a challenger: `{"learning_rate": 0.05, "max_depth": 4}` |
@@ -154,7 +171,7 @@ Optional: `finish` (DNF / Ret allowed; needed for scoring), `team`, `race`, `yea
 ## Project layout
 
 ```
-src/f1predict/   data, features, model, metrics, train, registry, monitor, simulate, explain,
+src/f1predict/   data, features, model, metrics, train, registry, monitor, ledger, simulate, explain,
                  weather, upload, service; assets/ (2027 calendar, weather cache)
 api/main.py      FastAPI app (also serves the web frontend)
 frontend/        plain HTML/CSS/JS, no build step

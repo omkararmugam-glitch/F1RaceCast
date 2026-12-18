@@ -25,6 +25,8 @@ jobs:
         run: python -m f1predict.train --refresh-data
       - name: Refresh monitoring report for the (possibly new) champion
         run: python -m f1predict.monitor
+      - name: Score saved forecasts on the new results, then save forecasts for the next races
+        run: python -m f1predict.ledger
       - name: Commit new champion and reports
         run: |
           git config user.name "f1-retrain-bot"; git config user.email "actions@github.com"
