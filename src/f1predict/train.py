@@ -91,13 +91,13 @@ def run(dry_run: bool = False, force_download: bool = False, params: dict | None
 
         # 1) hyper-parameter search on the validation season (nested runs), unless params were given
         best = (None, params) if params else None
-        for params in ([] if params else config.PARAM_GRID):
-            with mlflow.start_run(run_name=f"lr{params['learning_rate']}-d{params['max_depth']}", nested=True):
-                m = GridDeltaModel(**params).fit(train)
+        for trial in ([] if params else config.PARAM_GRID):
+            with mlflow.start_run(run_name=f"lr{trial['learning_rate']}-d{trial['max_depth']}", nested=True):
+                m = GridDeltaModel(**trial).fit(train)
                 s = metrics.summarize(metrics.rank_within_race(val, m.predict(val)))
-                mlflow.log_params(params); mlflow.log_metrics({f"val_{k}": v for k, v in s.items()})
+                mlflow.log_params(trial); mlflow.log_metrics({f"val_{k}": v for k, v in s.items()})
                 if best is None or s["position_mae"] < best[0]:
-                    best = (s["position_mae"], params)
+                    best = (s["position_mae"], trial)
         params = best[1]
         mlflow.log_params({f"best_{k}": v for k, v in params.items()})
 
@@ -144,7 +144,7 @@ def run(dry_run: bool = False, force_download: bool = False, params: dict | None
         keep = promote == "never"
         if not dry_run and (gate["passed"] or keep):
             final = GridDeltaModel(**params).fit(feat[feat.finish.notna()])
-            info = mlflow.sklearn.log_model(final.est, name="model", input_example=test[config.FEATURES].head(3),
+            info = mlflow.sklearn.log_model(final.est, name="model", input_example=test[config.FEATURES].head(3).astype(float),
                                             registered_model_name=config.REGISTERED_MODEL,
                                             # we trained this model in this run, so its tree type is trusted
                                             skops_trusted_types=["sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor"])

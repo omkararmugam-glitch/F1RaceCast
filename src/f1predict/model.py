@@ -28,7 +28,7 @@ class GridDeltaModel:
         self.est_noquali = HistGradientBoostingRegressor(**self.params)
         # retirement-risk model: probability a car does not finish (classified)
         self.dnf_features = list(config.DNF_FEATURES)
-        self.dnf_est = make_pipeline(StandardScaler(), LogisticRegression(C=0.3, max_iter=1000))
+        self.dnf_est = make_pipeline(StandardScaler(), LogisticRegression(alpha=1 / 0.3, max_iter=1000))
 
     def fit(self, frame: pd.DataFrame) -> "GridDeltaModel":
         y = frame.finish - frame.grid

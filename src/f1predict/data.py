@@ -17,12 +17,22 @@ log = logging.getLogger(__name__)
 NON_STARTERS = ["DNS", "DNQ", "DNPQ", "DNP", "EX"]
 
 
-def download(force: bool = False) -> dict:
-    """Fetch the latest F1DB CSV release into DATA_DIR. Returns the data manifest."""
+def download(force: bool = False, max_age_hours: float | None = None) -> dict:
+    """Fetch the latest F1DB CSV release into DATA_DIR. Returns the data manifest.
+    With max_age_hours, a copy older than that is refreshed (new race results); if the refresh
+    fails, the existing copy is kept."""
     target = config.DATA_DIR / "f1db"
     manifest_path = config.DATA_DIR / "manifest.json"
     if target.exists() and manifest_path.exists() and not force:
-        return json.loads(manifest_path.read_text())
+        manifest = json.loads(manifest_path.read_text())
+        age = datetime.now(timezone.utc) - datetime.fromisoformat(manifest["downloaded_at"])
+        if max_age_hours is None or age.total_seconds() < max_age_hours * 3600:
+            return manifest
+        try:
+            return download(force=True)
+        except Exception as exc:          # offline or rate-limited: keep serving the copy we have
+            log.warning("data refresh failed (%s); using the copy from %s", exc, manifest["downloaded_at"])
+            return manifest
     log.info("downloading %s", config.F1DB_URL)
     with urllib.request.urlopen(config.F1DB_URL, timeout=120) as resp:
         payload = resp.read()

@@ -72,7 +72,7 @@ def season(model, d: data.F1Data, year: int, after_round: int, n_sims: int = 200
         feat = features.build(pd.concat([hist, fut], ignore_index=True), snap_st, d.prior_starts)
         feat = feat[feat.raceId < 0]
         feat = feat.assign(expected=model.predict(feat))
-        for rid, g in feat.groupby("raceId", sort=False):
+        for _rid, g in feat.groupby("raceId", sort=False):
             g = g.set_index("driverId").reindex(drivers)
             exp = g.expected.values
             if hasattr(model, "predict_dnf"):        # retirement-risk model

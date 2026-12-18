@@ -33,7 +33,7 @@ def predictor() -> Predictor:
         try:
             STATE["p"] = Predictor()
         except RuntimeError as exc:
-            raise HTTPException(503, str(exc))
+            raise HTTPException(503, str(exc)) from exc
     return STATE["p"]
 
 
@@ -106,7 +106,7 @@ def race_prediction(year: int, rnd: int):
     try:
         res = predictor().predict_race(year, rnd)
     except KeyError as exc:
-        raise HTTPException(404, str(exc))
+        raise HTTPException(404, str(exc)) from exc
     log_prediction("race", {"year": year, "round": rnd}, res)
     return res
 
@@ -138,7 +138,7 @@ async def evaluate_dataset(request: Request):
     try:
         res = predictor().evaluate_upload(raw)
     except UploadError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
     PRED_LOG.parent.mkdir(parents=True, exist_ok=True)
     with PRED_LOG.open("a") as fh:
         fh.write(json.dumps({"ts": datetime.now(timezone.utc).isoformat(), "kind": "dataset", "model_run_id": predictor().meta["run_id"],
@@ -160,7 +160,7 @@ def simulate_season(year: int, after_round: int, n: int = 2000):
     try:
         return predictor().simulate(year, after_round, n)
     except SimError as exc:
-        raise HTTPException(422, str(exc))
+        raise HTTPException(422, str(exc)) from exc
 
 
 @app.get("/api/upcoming")
@@ -176,7 +176,7 @@ def upcoming_prediction(race_id: int, body: UpcomingRace | None = None):
     try:
         res = predictor().predict_upcoming(race_id, entries)
     except KeyError as exc:
-        raise HTTPException(404, str(exc))
+        raise HTTPException(404, str(exc)) from exc
     log_prediction("upcoming", {"raceId": race_id}, res)
     return res
 
@@ -201,7 +201,7 @@ def promote_model(run_id: str, x_admin_token: str | None = Header(default=None))
     try:
         return predictor().promote(run_id)
     except RegistryError as exc:
-        raise HTTPException(409, str(exc))
+        raise HTTPException(409, str(exc)) from exc
 
 
 @app.post("/api/models/challenger")

@@ -8,15 +8,17 @@ jobs:
     runs-on: ubuntu-latest
     env: { PYTHONPATH: "src:." }
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with: { python-version: "3.13", cache: pip }
       - run: pip install -r requirements-dev.txt
       - name: Unit tests
-        run: pytest -q tests/test_features.py tests/test_gate_and_monitor.py
+        run: pytest -q tests/test_features.py tests/test_gate_and_monitor.py   # model-free tests
       - name: Train and evaluate (fails the build if the evaluation gate fails)
         run: python -m f1predict.train --fail-on-gate
-      - name: API tests against the trained model
-        run: pytest -q tests/test_api.py
-      - uses: actions/upload-artifact@v4
+      - name: Monitor report for the new model
+        run: python -m f1predict.monitor
+      - name: All tests against the trained model (API, upload, simulator, rollback, ledger)
+        run: pytest -q
+      - uses: actions/upload-artifact@v7
         with: { name: evaluation-report, path: reports/ }

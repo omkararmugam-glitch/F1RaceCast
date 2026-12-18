@@ -23,7 +23,7 @@ from dataclasses import dataclass, field
 import numpy as np
 import pandas as pd
 
-from . import config, data, features, metrics
+from . import data, features, metrics
 
 MAX_BYTES = 5_000_000
 MAX_ROWS = 10_000
@@ -120,7 +120,7 @@ def read_csv(raw: bytes) -> pd.DataFrame:
     try:
         df = pd.read_csv(io.BytesIO(raw), sep=None, engine="python", dtype=str)
     except Exception as exc:
-        raise UploadError(f"could not read the file as CSV: {exc}")
+        raise UploadError(f"could not read the file as CSV: {exc}") from exc
     original = list(df.columns)
     if df.empty:
         raise UploadError("the file has no data rows")

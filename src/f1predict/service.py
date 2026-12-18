@@ -13,6 +13,7 @@ from .train import current_champion
 class Predictor:
     def __init__(self):
         from .train import champion_is_stale
+        data.download(max_age_hours=24)      # pick up new race results (keeps the old copy if offline)
         if champion_is_stale():
             from . import train
             train.run()          # saved model is from older code: retrain so features match

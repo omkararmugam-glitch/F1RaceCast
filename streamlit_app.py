@@ -20,7 +20,7 @@ import numpy as np  # noqa: E402
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
-import f1predict  # noqa: E402
+import f1predict  # noqa: E402,F401  (sets MLflow environment defaults)
 
 PKG = ROOT / "src" / "f1predict"
 # Reload order: each module after the modules it imports.
@@ -54,7 +54,7 @@ def code_version() -> str:
     return h.hexdigest()[:12]
 
 
-@st.cache_resource(show_spinner=False)
+@st.cache_resource(show_spinner=False, ttl=6 * 3600)   # rebuilt every 6 h so new race results show up
 def load_app(version: str):
     """Load the package fresh for this code version. Streamlit Cloud keeps the Python process alive
     across git pushes, so without the reload it would keep serving old modules and objects."""
@@ -482,8 +482,8 @@ else:
     st.markdown("##### Error on each held-out race (tick = grid-only error)")
     st.altair_chart(layers.properties(height=280), width="stretch")
 
-    l, r = st.columns(2)
-    with l:
+    left_col, r = st.columns(2)
+    with left_col:
         st.markdown("##### Promotion gate")
         names = {"beats_grid_baseline": "Beats the grid-only baseline", "min_rank_correlation": "Rank correlation at least 0.6",
                  "beats_grid_head_to_head": "Beats the grid on head-to-head accuracy",
