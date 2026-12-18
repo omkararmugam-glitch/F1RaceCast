@@ -11,7 +11,9 @@ permissions:
 jobs:
   retrain:
     runs-on: ubuntu-latest
-    env: { PYTHONPATH: "src:." }
+    env:
+      PYTHONPATH: "src:."
+      HAS_F1_LOGIN: ${{ secrets.F1_USERNAME != '' }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -25,6 +27,10 @@ jobs:
         timeout-minutes: 10
         continue-on-error: true
       - name: Long-run practice pace and tyre compounds from FastF1 (only new races are fetched)
+        if: env.HAS_F1_LOGIN == 'true'
+        env:          # F1 live timing needs an F1 account login: add these two repository secrets
+          F1_USERNAME: ${{ secrets.F1_USERNAME }}
+          F1_PASSWORD: ${{ secrets.F1_PASSWORD }}
         run: pip install fastf1==3.10.0 && python -m f1predict.longrun --max-races ${{ inputs.max_races || 40 }}
         timeout-minutes: 40
         continue-on-error: true

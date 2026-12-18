@@ -47,7 +47,7 @@ def run(window_races: int = 10, refresh: bool = False) -> dict:
 
     drift = []
     for f in [f for f in config.FEATURES if f not in config.DRIFT_EXCLUDE]:
-        if reference[f].notna().sum() == 0 or current[f].notna().sum() == 0:
+        if f not in reference or reference[f].notna().sum() == 0 or current[f].notna().sum() == 0:
             continue            # feature not available yet (e.g. weather before the cache is filled)
         v = psi(reference[f], current[f])
         drift.append({"feature": f, "psi": round(v, 4), "ref_mean": round(float(reference[f].mean()), 3),

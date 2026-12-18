@@ -45,7 +45,7 @@ Train 2014–2023, tune on 2024, **test on 2025–2026: 47 races never seen in t
 | | Head-to-head (finishers) | Head-to-head (all) | Position error | Points yes/no | Podium yes/no | Winner correct |
 |---|---|---|---|---|---|---|
 | Grid-only baseline | 81% | 77% | 3.34 | 78% | 91% | 66% |
-| **Model** | **83%** | **79%** | **3.16** | **79%** | 90% | 66% |
+| **Model** | **83%** | **79%** | **3.12** | **79%** | 91% | 66% |
 
 | Other models | Result on the same test races |
 |---|---|
@@ -67,7 +67,7 @@ The 2027 season's 24 forecasts were saved on 2026-12-18. For reference, a back-t
 page, `GET /api/live-record`, or `python -m f1predict.ledger score`.
 
 **Why not higher?** About 14% of cars retire, and crashes, safety cars and strategy are unknown before the
-start. The starting grid already explains most of the result; the model's gain over it (about 0.13–0.18
+start. The starting grid already explains most of the result; the model's gain over it (about 0.2
 places per driver, 95% bootstrap interval 0.02–0.26 on an earlier run) is small but real. Every number
 here comes from races the model did not train on.
 
@@ -183,7 +183,7 @@ notebooks/       the original exploration notebook
 
 ## Limits and next ideas
 
-- Long-run pace and tyre compounds (`src/f1predict/longrun.py`) are fetched from FastF1 by the GitHub job, about 40 races per run, so the history fills in over a few runs.
+- Long-run pace and tyre compounds (`src/f1predict/longrun.py`) come from FastF1, whose lap data now needs an F1 account login. Add `F1_USERNAME` and `F1_PASSWORD` as repository secrets (Settings → Secrets and variables → Actions) and the weekly job fills the history, about 40 races per run. Without them the step is skipped and those features stay empty.
 - 2027 line-ups come from `src/f1predict/assets/lineups.csv` if you fill it in, else F1DB's entry list once published, else the last 2026 race.
 - Sprint results are simulated with the Grand Prix model, not a dedicated sprint model; fastest-lap bonuses are not modelled.
 

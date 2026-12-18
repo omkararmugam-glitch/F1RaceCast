@@ -70,7 +70,7 @@ def update_cache(max_races: int = 60, pause: float = 2.0, budget_s: float = 1800
     cache = load_cache()
     tried = set(cache.raceId)
     todo = races[~races.raceId.isin(tried)].sort_values("date", ascending=False).head(max_races)
-    new, t0 = [], time.monotonic()
+    new, t0, fails = [], time.monotonic(), 0
     for year, group in todo.groupby("year"):
         if time.monotonic() - t0 > budget_s:
             break
@@ -91,8 +91,17 @@ def update_cache(max_races: int = 60, pause: float = 2.0, budget_s: float = 1800
                 pace = stint_pace(s.laps)
             except Exception as exc:     # session missing or API limit: record nothing, retry next run
                 log.warning("%s %s %s: %s", year, race.round, name, exc)
+                fails += 1
+                if fails >= 5:
+                    log.warning("5 sessions in a row failed; stopping (F1 live timing needs F1_USERNAME/F1_PASSWORD)")
+                    budget_s = -1
+                    break
                 time.sleep(pause)
                 continue
+            if pace.empty:
+                fails += 1
+            else:
+                fails = 0
             pace["driverNumber"] = pd.to_numeric(pace.driverNumber, errors="coerce")
             m = pace.merge(res[res.raceId == race.raceId].assign(driverNumber=lambda x: pd.to_numeric(x.driverNumber, errors="coerce")),
                            on="driverNumber")
@@ -119,7 +128,7 @@ def main():
     import fastf1
     cache_dir = config.DATA_DIR / "fastf1_cache"
     cache_dir.mkdir(parents=True, exist_ok=True)
-    fastf1.Cache.enable_cache(str(cache_dir))
+    fastf1.Cache.configure(cache_dir=str(cache_dir))
     update_cache(args.max_races)
 
 
