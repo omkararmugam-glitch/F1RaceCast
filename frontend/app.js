@@ -445,9 +445,11 @@ function renderUpload(r, name) {
   const scored = r.has_actual;
   $("#up-scores").classList.toggle("hidden", !scored);
   if (scored) {
-    const c = r.model, b = r.baseline;
-    const kpis = [["Head-to-head accuracy", c.head_to_head_finishers_acc, b.head_to_head_finishers_acc, false, pct], ["Position error", c.position_mae, b.position_mae, true, (v) => v.toFixed(2)],
-      ["Top 10 correct", c.top10_hit, b.top10_hit, false, pct], ["Podium correct", c.podium_hit, b.podium_hit, false, pct], ["Winner correct", c.winner_hit, b.winner_hit, false, pct]];
+    const c = r.model, b = r.baseline, fm = (r.finishers || {}).model || c, fb = (r.finishers || {}).baseline || b;
+    const kpis = [["Head-to-head accuracy", c.head_to_head_finishers_acc, b.head_to_head_finishers_acc, false, pct],
+      ["Position error, finishers", fm.position_mae, fb.position_mae, true, (v) => v.toFixed(2)],
+      ["Position error, everyone", c.position_mae, b.position_mae, true, (v) => v.toFixed(2)],
+      ["Podium correct, finishers", fm.podium_hit, fb.podium_hit, false, pct], ["Winner correct", c.winner_hit, b.winner_hit, false, pct]];
     $("#up-kpis").innerHTML = kpis.map(([l, m, base, lower, f]) => {
       const better = lower ? m < base : m > base, same = Math.abs(m - base) < 1e-9, mx = Math.max(m, base, 1e-9) * 1.05;
       return `<div class="kpi"><div class="l">${l}</div><div class="v">${f(m)}</div>
@@ -456,6 +458,14 @@ function renderUpload(r, name) {
         <div class="delta" style="color:${same ? "var(--muted)" : better ? "var(--ok)" : "var(--bad)"}">${same ? "same as baseline" : better ? "better than baseline" : "worse than baseline"}</div></div>`;
     }).join("");
     $("#up-acc").innerHTML = accuracyHTML(c, b);
+    const rt = r.retirements || { n: 0 };
+    $("#up-dnf").innerHTML = !rt.n ? `<p class="small">No retirements in this file, so every miss is a racing miss.</p>` :
+      `<p class="small"><b>${rt.n}</b> cars retired (${pct(rt.rate)} of entries). A pre-race model cannot know which car will crash or break down,
+        so these are scored separately: the "finishers" scores above leave them out and re-rank everyone else. Every retired car is still shown in the table with its DNF.</p>
+       <p class="small">The retirement-risk model gave cars that retired an average risk of <b>${pct(rt.avg_risk_retired)}</b>, against <b>${pct(rt.avg_risk_finished)}</b> for cars that finished.
+        Of the ${rt.n} cars it rated riskiest, <b>${pct(rt.caught_by_risk_model)}</b> did retire (${pct(rt.rate)} if picked at random).</p>
+       <table class="plain"><thead><tr><th>Biggest retirement misses</th><th class="num">Grid</th><th class="num">Predicted</th><th class="num">Retire risk</th></tr></thead><tbody>` +
+      rt.list.slice(0, 6).map((x) => `<tr><td>${esc(x.driver)} <span class="muted small">${esc(x.race)}</span></td><td class="num">${x.grid}</td><td class="num">P${x.predicted_position}</td><td class="num">${riskHTML(x.retire_risk)}</td></tr>`).join("") + "</tbody></table>";
     drawRaceChart(r.per_race, c.position_mae, b.position_mae, "#up-chart");
   }
   const races = [...new Set(r.predictions.map((p) => p.race))];
@@ -471,13 +481,14 @@ function renderUpload(r, name) {
 }
 function renderUploadTable(r) {
   const sel = $("#up-race").value, rows = r.predictions.filter((p) => !sel || p.race === sel), act = r.has_actual;
-  $("#up-table").innerHTML = `<thead><tr>${sel ? "" : "<th>Race</th>"}<th class="num">Pred</th><th>Driver</th><th class="num">Grid</th><th>vs grid</th><th class="num">Pred pts</th>
+  $("#up-table").innerHTML = `<thead><tr>${sel ? "" : "<th>Race</th>"}<th class="num">Pred</th><th>Driver</th><th class="num">Grid</th><th>vs grid</th><th class="num" title="10th-90th percentile finishing place if the car finishes">Likely</th><th class="num">Retire risk</th><th class="num">Pred pts</th>
       ${act ? `<th class="num">Actual</th><th>Miss</th><th class="num">Actual pts</th>` : ""}</tr></thead><tbody>` +
     rows.slice(0, 400).map((p) => { const err = act ? p.actual_position - p.predicted_position : 0;
       return `<tr>${sel ? "" : `<td class="muted">${esc(p.race)}</td>`}<td class="num"><span class="pos ${p.predicted_position <= 3 ? "top" : ""}">${p.predicted_position}</span></td>
         <td><div class="drv"><span class="teambar" style="background:${teamColor(p.team_id)}"></span><span>${esc(p.driver)}</span></div></td>
-        <td class="num">${p.grid}</td><td>${chip(p.grid - p.predicted_position)}</td><td class="num pts">${p.predicted_points || "<span class='muted'>0</span>"}</td>
-        ${act ? `<td class="num"><span class="pos">${p.actual_position}</span></td><td>${p.dnf ? '<span class="chip dnf">DNF</span>' : err === 0 ? '<span class="chip up">exact</span>' : `<span class="muted small">${err > 0 ? "+" : ""}${err}</span>`}</td>
+        <td class="num">${p.grid}</td><td>${chip(p.grid - p.predicted_position)}</td>
+        <td class="num muted">${p.likely_from != null ? `P${p.likely_from}–${p.likely_to}` : ""}</td><td class="num">${riskHTML(p.retire_risk)}</td><td class="num pts">${p.predicted_points || "<span class='muted'>0</span>"}</td>
+        ${act ? `<td class="num"><span class="pos">${p.dnf ? "DNF" : p.actual_position}</span></td><td>${p.dnf ? '<span class="chip dnf">retired</span>' : err === 0 ? '<span class="chip up">exact</span>' : (p.actual_position >= p.likely_from && p.actual_position <= p.likely_to) ? `<span class="muted small">${err > 0 ? "+" : ""}${err} · in range</span>` : `<span class="muted small">${err > 0 ? "+" : ""}${err}</span>`}</td>
         <td class="num pts">${p.actual_points || "<span class='muted'>0</span>"}</td>` : ""}</tr>`; }).join("") + "</tbody>";
 }
 

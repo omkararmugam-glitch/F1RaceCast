@@ -34,20 +34,20 @@ def load_cache() -> pd.DataFrame:
 
 def stint_pace(laps: pd.DataFrame) -> pd.DataFrame:
     """Per driver: median lap of the longest clean stint (>= MIN_STINT laps). Input = FastF1 laps."""
-    l = laps.copy()
-    l["ms"] = l.LapTime.dt.total_seconds() * 1000
-    ok = l.ms.notna() & l.PitInTime.isna() & l.PitOutTime.isna()
-    if "IsAccurate" in l:
-        ok &= l.IsAccurate.fillna(False).astype(bool)
-    if "Deleted" in l:
-        ok &= ~l.Deleted.fillna(False).astype(bool)
-    if "TrackStatus" in l:
-        ok &= l.TrackStatus.astype(str).eq("1")
-    l = l[ok]
+    lp = laps.copy()
+    lp["ms"] = lp.LapTime.dt.total_seconds() * 1000
+    ok = lp.ms.notna() & lp.PitInTime.isna() & lp.PitOutTime.isna()
+    if "IsAccurate" in lp:
+        ok &= lp.IsAccurate.fillna(False).astype(bool)
+    if "Deleted" in lp:
+        ok &= ~lp.Deleted.fillna(False).astype(bool)
+    if "TrackStatus" in lp:
+        ok &= lp.TrackStatus.astype(str).eq("1")
+    lp = lp[ok]
     # drop push laps and cool-downs inside the stint: keep laps within 4% of the stint median
-    med = l.groupby(["DriverNumber", "Stint"]).ms.transform("median")
-    l = l[(l.ms / med).between(0.96, 1.04)]
-    g = l.groupby(["DriverNumber", "Stint"]).agg(n=("ms", "size"), pace=("ms", "median"),
+    med = lp.groupby(["DriverNumber", "Stint"]).ms.transform("median")
+    lp = lp[(lp.ms / med).between(0.96, 1.04)]
+    g = lp.groupby(["DriverNumber", "Stint"]).agg(n=("ms", "size"), pace=("ms", "median"),
                                                   compound=("Compound", "first")).reset_index()
     g = g[g.n >= MIN_STINT].sort_values(["DriverNumber", "n"], ascending=[True, False])
     return g.drop_duplicates("DriverNumber").rename(columns={"DriverNumber": "driverNumber"})

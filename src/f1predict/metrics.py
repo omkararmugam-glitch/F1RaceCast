@@ -64,6 +64,16 @@ def summarize(f: pd.DataFrame) -> dict:
             **accuracy(f)}
 
 
+def finishers_only(f: pd.DataFrame) -> pd.DataFrame:
+    """Drop retirements and re-rank the rest within each race, for both the prediction and the result."""
+    g = f[f.dnf == 0].copy()
+    g["pred_pos"] = g.groupby("raceId").score.rank(method="first").astype(int)
+    g["finish"] = g.groupby("raceId").finish.rank(method="first")
+    g["pred_pts"] = g.pred_pos.map(config.POINTS).fillna(0)
+    g["pts"] = g.finish.map(config.POINTS).fillna(0)
+    return g
+
+
 def baseline_score(frame: pd.DataFrame) -> np.ndarray:
     """'Everyone finishes where they started'."""
     return frame.grid.values + np.arange(len(frame)) * 1e-9

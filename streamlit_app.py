@@ -417,12 +417,28 @@ elif page == "Test a dataset":
             st.info(w)
         if r["has_actual"]:
             c, b = r["model"], r["baseline"]
+            fm, fb = r.get("finishers", {}).get("model", c), r.get("finishers", {}).get("baseline", b)
             k = st.columns(5)
-            for col, (label, key, lower, fmt) in zip(k, [("Head-to-head accuracy (finishers)", "head_to_head_finishers_acc", False, "{:.0%}"), ("Position error", "position_mae", True, "{:.2f}"),
-                                                        ("Top 10 correct", "top10_hit", False, "{:.0%}"), ("Podium correct", "podium_hit", False, "{:.0%}"),
-                                                        ("Winner correct", "winner_hit", False, "{:.0%}")]):
-                col.metric(label, fmt.format(c[key]), delta=f"{fmt.format(c[key] - b[key])} vs grid-only ({fmt.format(b[key])})",
+            for col, (label, m_, b_, key, lower, fmt) in zip(k, [
+                    ("Head-to-head accuracy (finishers)", c, b, "head_to_head_finishers_acc", False, "{:.0%}"),
+                    ("Position error, finishers", fm, fb, "position_mae", True, "{:.2f}"),
+                    ("Position error, everyone", c, b, "position_mae", True, "{:.2f}"),
+                    ("Podium correct, finishers", fm, fb, "podium_hit", False, "{:.0%}"),
+                    ("Winner correct", c, b, "winner_hit", False, "{:.0%}")]):
+                col.metric(label, fmt.format(m_[key]), delta=f"{fmt.format(m_[key] - b_[key])} vs grid-only ({fmt.format(b_[key])})",
                            delta_color="inverse" if lower else "normal")
+            rt = r.get("retirements", {"n": 0})
+            st.markdown("##### Retirements, scored separately")
+            if rt["n"]:
+                st.caption(f"{rt['n']} cars retired ({rt['rate']:.0%} of entries). A pre-race model cannot know which car will crash or "
+                           "break down, so the 'finishers' scores leave them out and re-rank everyone else. "
+                           f"The retirement-risk model gave cars that retired {rt['avg_risk_retired']:.0%} average risk vs "
+                           f"{rt['avg_risk_finished']:.0%} for finishers; of the {rt['n']} cars it rated riskiest, "
+                           f"{rt['caught_by_risk_model']:.0%} did retire ({rt['rate']:.0%} if picked at random).")
+                st.dataframe(pd.DataFrame(rt["list"][:6]).rename(columns={"race": "Race", "driver": "Driver", "grid": "Grid",
+                             "predicted_position": "Predicted", "retire_risk": "Retire risk"}), hide_index=True, width="stretch")
+            else:
+                st.caption("No retirements in this file, so every miss is a racing miss.")
             accuracy_table(c, b)
             pr = pd.DataFrame(r["per_race"])
             pr["result"] = ["model better" if m < bm else "model worse" if m > bm else "tie" for m, bm in zip(pr.position_mae, pr.baseline_position_mae)]
@@ -440,7 +456,11 @@ elif page == "Test a dataset":
         races = list(dict.fromkeys(preds.race))
         pick = st.selectbox("Race", ["All races"] + races) if len(races) > 1 else races[0]
         show = preds if pick == "All races" else preds[preds.race == pick]
-        st.dataframe(show.drop(columns=["driver_id", "team_id"]), hide_index=True, width="stretch")
+        show = show.assign(likely=[f"P{a}–{b}" for a, b in zip(show.likely_from, show.likely_to)]) if "likely_from" in show else show
+        st.dataframe(show.drop(columns=[c for c in ("driver_id", "team_id", "likely_from", "likely_to") if c in show]),
+                     hide_index=True, width="stretch",
+                     column_config={"retire_risk": st.column_config.NumberColumn("retire risk", format="percent"),
+                                    "likely": st.column_config.TextColumn("likely range", help="10th–90th percentile finishing place if the car finishes")})
         st.download_button("Download predictions CSV", r["csv"], name.rsplit(".", 1)[0] + "_predictions.csv", "text/csv")
 
 # ------------------------------------------------------------------ MLOps

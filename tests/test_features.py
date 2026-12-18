@@ -70,10 +70,10 @@ def test_long_run_pace_uses_longest_clean_stint():
     for i in range(8):                                        # driver 1: 8-lap stint around 90 s, one slow lap
         rows.append({"DriverNumber": "1", "Stint": 2, "LapTime": pd.Timedelta(seconds=99 if i == 3 else 90 + i * 0.1),
                      "PitInTime": pd.NaT, "PitOutTime": pd.NaT, "IsAccurate": True, "Deleted": False, "TrackStatus": "1", "Compound": "MEDIUM"})
-    for i in range(3):                                        # driver 1: short push stint, ignored
+    for _ in range(3):                                        # driver 1: short push stint, ignored
         rows.append({"DriverNumber": "1", "Stint": 1, "LapTime": pd.Timedelta(seconds=85), "PitInTime": pd.NaT, "PitOutTime": pd.NaT,
                      "IsAccurate": True, "Deleted": False, "TrackStatus": "1", "Compound": "SOFT"})
-    for i in range(6):                                        # driver 2: yellow flags, not usable
+    for _ in range(6):                                        # driver 2: yellow flags, not usable
         rows.append({"DriverNumber": "2", "Stint": 1, "LapTime": pd.Timedelta(seconds=91), "PitInTime": pd.NaT, "PitOutTime": pd.NaT,
                      "IsAccurate": True, "Deleted": False, "TrackStatus": "4", "Compound": "HARD"})
     out = stint_pace(pd.DataFrame(rows))

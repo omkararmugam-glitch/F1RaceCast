@@ -145,7 +145,14 @@ make test           # 34 tests
 
 Upload a CSV with one row per driver per race. Required: `driver` (name, F1DB id or code) and `grid`.
 Optional: `finish` (DNF / Ret allowed; needed for scoring), `team`, `race`, `year`, `round`, `date`,
-`circuit`. Column names and driver or team names are matched loosely. `GET /api/sample-dataset` returns an example.
+`circuit`, and a retirement flag (`dnf`, or a `status` text such as "Finished", "+1 Lap", "Engine").
+Column names and driver or team names are matched loosely. `GET /api/sample-dataset` returns an example.
+
+Retirements are scored separately: no pre-race model can know which car will crash or break down, so the
+"finishers" scores drop retired cars and re-rank the rest, and a retirements panel shows how the
+retirement-risk model rated the cars that retired. Every prediction also gets a retire risk and a likely
+finishing range (10th–90th percentile if the car finishes). The app's own predictions export can be
+re-uploaded as is: its `dnf` column keeps retired cars from being counted as finishers.
 
 ![Test a dataset](docs/screenshot-upload.png)
 

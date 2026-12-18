@@ -65,3 +65,26 @@ def test_history_grid_slots_are_unique_and_gapless(ctx):
     g = d.history.groupby("raceId").grid
     assert not g.apply(lambda s: s.duplicated().any()).any()
     assert (g.max() == g.size()).all()
+
+
+def test_exported_file_keeps_retirements_and_scores_finishers_separately(ctx):
+    """Re-uploading the app's own export (retired cars have a position number AND dnf=1) must not
+    count retirements as finishers; finishers-only scores leave them out."""
+    import pandas as pd
+    d, res, model, upload = ctx
+    first = upload.evaluate(upload.sample_csv(d, n_races=3).encode(), d, res, model)
+    again = upload.evaluate(first["csv"].encode(), d, res, model)
+    assert again["retirements"]["n"] == first["retirements"]["n"] > 0
+    assert not any("team column" in w for w in again["warnings"])
+    fin = again["finishers"]["model"]
+    assert fin["dnf_rate"] == 0 and fin["position_mae"] < again["model"]["position_mae"]
+    pred = pd.DataFrame(again["predictions"])
+    assert ((pred.likely_from <= pred.predicted_position) & (pred.predicted_position <= pred.likely_to)).all()
+    assert pred.retire_risk.between(0, 1).all()
+
+
+def test_status_column_marks_retirements(ctx):
+    upload = ctx[3]
+    csv = "race,year,round,driver,grid,finish,status\nX,2026,23,VER,1,1,Finished\nX,2026,23,NOR,2,2,+1 Lap\nX,2026,23,LEC,3,3,Engine\n"
+    df = upload.read_csv(csv.encode())
+    assert list(df.finish) == ["1", "2", "DNF"]

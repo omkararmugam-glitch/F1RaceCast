@@ -35,11 +35,14 @@ ALIASES = {
     "date": ["date", "race_date"],
     "circuit": ["circuit", "circuitid", "circuit_id", "track", "venue", "circuit_name"],
     "driver": ["driver", "driverid", "driver_id", "drivername", "driver_name", "name", "code", "driver_code"],
-    "team": ["team", "constructor", "constructorid", "constructor_id", "team_name", "constructor_name"],
+    "team": ["team", "constructor", "constructorid", "constructor_id", "team_name", "constructor_name", "team_id", "teamid"],
     "grid": ["grid", "grid_position", "gridposition", "start", "starting_position", "startingposition", "start_position", "quali", "qualifying"],
     "finish": ["finish", "position", "finish_position", "finishposition", "result", "final_position", "actual_position",
                "positionorder", "position_order", "pos", "finishing_position"],
+    # retirement flag (1/true/yes/DNF) or a status text such as "Finished", "+1 Lap", "Accident"
+    "dnf": ["dnf", "retired", "did_not_finish", "didnotfinish", "retirement", "status", "finish_status"],
 }
+FINISHED_STATUS = re.compile(r"^(finished|classified|\+\s*\d+\s*laps?|lapped|0|false|no|n|)$", re.I)
 
 
 def _norm(s) -> str:
@@ -134,10 +137,15 @@ def read_csv(raw: bytes) -> pd.DataFrame:
                 rename[lookup[_norm(n)]] = std
                 break
     df = df.rename(columns=rename)
+    if "dnf" in df and "finish" in df:
+        # an explicit retirement flag wins over a number in the finish column (exported files list
+        # retired cars at the back with a position number)
+        retired = ~df.dnf.fillna("").astype(str).str.strip().str.match(FINISHED_STATUS)
+        df.loc[retired, "finish"] = "DNF"
     missing = [c for c in ("driver", "grid") if c not in df]
     if missing:
         raise UploadError(f"missing required column(s): {', '.join(missing)}. Columns in your file: {', '.join(map(str, original))}")
-    return df[[c for c in ALIASES if c in df]].copy()
+    return df[[c for c in ALIASES if c in df and c != "dnf"]].copy()
 
 
 def prepare(df: pd.DataFrame, d: data.F1Data, res: Resolver) -> tuple[pd.DataFrame, list[str]]:
@@ -201,7 +209,8 @@ def prepare(df: pd.DataFrame, d: data.F1Data, res: Resolver) -> tuple[pd.DataFra
         if year is None:
             year = date.year
         if rnd is None:
-            rnd = int(d.history[(d.history.year == year) & (d.history.date < date)]["round"].max() or 0) + 1
+            prev = d.history[(d.history.year == year) & (d.history.date < date)]["round"].max()
+            rnd = (0 if pd.isna(prev) else int(prev)) + 1
         if circuit is None:
             circuit = "unknown-circuit"
             warns.append(f"{lab}: no recognisable circuit; circuit history was ignored")
@@ -236,6 +245,9 @@ def evaluate(raw: bytes, d: data.F1Data, res: Resolver, model) -> dict:
                                     on=["raceId", "driverId"], how="left")
     f["in_f1db"] = f.in_f1db.astype(bool); f["after_model_data"] = f.after_model_data.astype(bool)
     ranked = metrics.rank_within_race(f, model.predict(f))
+    ranked["retire_risk"] = model.predict_dnf(ranked) if hasattr(model, "predict_dnf") else 0.15
+    lo, hi = likely_range(ranked)
+    ranked["range_lo"], ranked["range_hi"] = lo, hi
     has_actual = ranked.finish.notna().all()
 
     out = {"warnings": warns, "has_actual": bool(has_actual), "n_races": int(ranked.raceId.nunique()),
@@ -250,19 +262,61 @@ def evaluate(raw: bytes, d: data.F1Data, res: Resolver, model) -> dict:
         labels = ranked.drop_duplicates("raceId").set_index("raceId").race_label
         pr["race"] = pr.raceId.map(labels)
         out["per_race"] = pr.drop(columns="raceId").round(3).to_dict("records")
+        # racing accuracy: the same predictions scored only on cars that finished (retirements removed and
+        # everyone re-ranked), so a crash or failure no pre-race model can foresee does not count as a miss
+        out["finishers"] = {"model": metrics.summarize(metrics.finishers_only(ranked)),
+                            "baseline": metrics.summarize(metrics.finishers_only(base))}
+        out["retirements"] = retirement_report(ranked)
     pred = ranked.sort_values(["date", "raceId", "pred_pos"], ascending=[True, False, True])
-    cols = {"race_label": "race", "driver": "driver", "driverId": "driver_id", "constructorId": "team_id", "grid": "grid",
-            "pred_pos": "predicted_position", "pred_pts": "predicted_points", "score": "expected_finish"}
+    pred = pred.assign(circuit_name=pred.circuitId.map(lambda c: d.names["circuits"].get(c, c)))
+    cols = {"race_label": "race", "year": "year", "round": "round", "circuit_name": "circuit", "driver": "driver", "driverId": "driver_id", "constructorId": "team_id", "grid": "grid",
+            "pred_pos": "predicted_position", "range_lo": "likely_from", "range_hi": "likely_to",
+            "retire_risk": "retire_risk", "pred_pts": "predicted_points", "score": "expected_finish"}
     if has_actual:
         cols.update({"finish": "actual_position", "pts": "actual_points", "dnf": "dnf"})
     table = pred[list(cols)].rename(columns=cols)
     table["expected_finish"] = table.expected_finish.round(2)
-    for c in ("grid", "predicted_position", "predicted_points", "actual_position", "actual_points", "dnf"):
+    table["retire_risk"] = table.retire_risk.round(3)
+    for c in ("year", "round", "grid", "predicted_position", "likely_from", "likely_to", "predicted_points", "actual_position", "actual_points", "dnf"):
         if c in table:
             table[c] = table[c].astype(int)
     out["predictions"] = table.to_dict("records")
     out["csv"] = table.to_csv(index=False)
     return out
+
+
+def likely_range(ranked: pd.DataFrame, n_sims: int = 2000, noise: float = 3.2, seed: int = 0):
+    """10th-90th percentile finishing position per driver if they finish: the model's expected finish plus
+    race-day randomness (the spread of finishers' errors on held-out races), simulated within each race."""
+    rng = np.random.default_rng(seed)
+    lo = np.zeros(len(ranked), int); hi = np.zeros(len(ranked), int)
+    pos_in = {ix: i for i, ix in enumerate(ranked.index)}
+    for _, g in ranked.groupby("raceId"):
+        exp = g.score.values
+        sims = exp + rng.normal(0, noise, (n_sims, len(g)))
+        places = sims.argsort(1).argsort(1) + 1
+        idx = [pos_in[i] for i in g.index]
+        lo[idx] = np.percentile(places, 10, axis=0).round().astype(int)
+        hi[idx] = np.percentile(places, 90, axis=0).round().astype(int)
+    return lo, hi
+
+
+def retirement_report(ranked: pd.DataFrame) -> dict:
+    """How the retirement-risk model did on the uploaded races, and which retirements caused the big misses."""
+    r = ranked.dropna(subset=["dnf"])
+    dnf = r[r.dnf == 1]
+    if r.empty:
+        return {"n": 0}
+    k = max(len(dnf), 1)
+    flagged = set(r.sort_values("retire_risk", ascending=False).head(k).index)
+    return {"n": int(len(dnf)), "rate": round(float(r.dnf.mean()), 4),
+            "avg_risk_retired": round(float(dnf.retire_risk.mean()), 4) if len(dnf) else None,
+            "avg_risk_finished": round(float(r[r.dnf == 0].retire_risk.mean()), 4),
+            # of the cars the model rated riskiest (as many as actually retired), share that did retire
+            "caught_by_risk_model": round(len(flagged & set(dnf.index)) / k, 4) if len(dnf) else None,
+            "list": [{"race": x.race_label, "driver": x.driver, "grid": int(x.grid), "predicted_position": int(x.pred_pos),
+                      "retire_risk": round(float(x.retire_risk), 3)}
+                     for x in dnf.sort_values("pred_pos").itertuples()]}
 
 
 def sample_csv(d: data.F1Data, n_races: int = 4) -> str:
