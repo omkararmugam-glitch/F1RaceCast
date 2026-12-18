@@ -1,0 +1,208 @@
+{
+ "created_at": "2026-12-18T11:50:50+00:00",
+ "train_seasons": [
+  2014,
+  2024
+ ],
+ "test_seasons": [
+  2025,
+  2026
+ ],
+ "test_races": 47,
+ "test_rows": 973,
+ "params": {
+  "learning_rate": 0.03,
+  "max_depth": 3
+ },
+ "everyone": {
+  "model": {
+   "position_mae": 3.1244,
+   "points_mae": 2.3905,
+   "spearman": 0.7001,
+   "top10_hit": 0.7872,
+   "podium_hit": 0.6738,
+   "winner_hit": 0.6596,
+   "n_races": 47,
+   "points_finish_acc": 0.7945,
+   "podium_acc": 0.9054,
+   "head_to_head_acc": 0.7885,
+   "head_to_head_finishers_acc": 0.8344,
+   "within3_acc": 0.6927,
+   "exact_acc": 0.1788,
+   "dnf_rate": 0.1367
+  },
+  "grid": {
+   "position_mae": 3.3402,
+   "points_mae": 2.4358,
+   "spearman": 0.659,
+   "top10_hit": 0.7745,
+   "podium_hit": 0.6738,
+   "winner_hit": 0.6596,
+   "n_races": 47,
+   "points_finish_acc": 0.7821,
+   "podium_acc": 0.9054,
+   "head_to_head_acc": 0.7654,
+   "head_to_head_finishers_acc": 0.8065,
+   "within3_acc": 0.666,
+   "exact_acc": 0.1644,
+   "dnf_rate": 0.1367
+  }
+ },
+ "finishers": {
+  "model": {
+   "position_mae": 2.1619,
+   "points_mae": 2.281,
+   "spearman": 0.7995,
+   "top10_hit": 0.8447,
+   "podium_hit": 0.695,
+   "winner_hit": 0.7021,
+   "n_races": 47,
+   "points_finish_acc": 0.8262,
+   "podium_acc": 0.8976,
+   "head_to_head_acc": 0.8344,
+   "head_to_head_finishers_acc": 0.8344,
+   "within3_acc": 0.7952,
+   "exact_acc": 0.2321,
+   "dnf_rate": 0.0
+  },
+  "grid": {
+   "position_mae": 2.4405,
+   "points_mae": 2.3714,
+   "spearman": 0.7515,
+   "top10_hit": 0.8191,
+   "podium_hit": 0.7163,
+   "winner_hit": 0.7021,
+   "n_races": 47,
+   "points_finish_acc": 0.7976,
+   "podium_acc": 0.9048,
+   "head_to_head_acc": 0.8065,
+   "head_to_head_finishers_acc": 0.8065,
+   "within3_acc": 0.7512,
+   "exact_acc": 0.2131,
+   "dnf_rate": 0.0
+  }
+ },
+ "gain_places_per_driver": 0.216,
+ "gain_95ci": [
+  0.102,
+  0.341
+ ],
+ "by_season_finishers": {
+  "2025": {
+   "races": 24,
+   "model": {
+    "position_mae": 2.2217,
+    "points_mae": 2.184,
+    "spearman": 0.7738,
+    "top10_hit": 0.8375,
+    "podium_hit": 0.7639,
+    "winner_hit": 0.7083,
+    "n_races": 24,
+    "points_finish_acc": 0.816,
+    "podium_acc": 0.9198,
+    "head_to_head_acc": 0.8217,
+    "head_to_head_finishers_acc": 0.8217,
+    "within3_acc": 0.7807,
+    "exact_acc": 0.2594,
+    "dnf_rate": 0.0
+   },
+   "grid": {
+    "position_mae": 2.4623,
+    "points_mae": 2.3019,
+    "spearman": 0.7358,
+    "top10_hit": 0.8208,
+    "podium_hit": 0.7639,
+    "winner_hit": 0.7083,
+    "n_races": 24,
+    "points_finish_acc": 0.7972,
+    "podium_acc": 0.9198,
+    "head_to_head_acc": 0.7956,
+    "head_to_head_finishers_acc": 0.7956,
+    "within3_acc": 0.7358,
+    "exact_acc": 0.2264,
+    "dnf_rate": 0.0
+   }
+  },
+  "2026": {
+   "races": 23,
+   "model": {
+    "position_mae": 2.101,
+    "points_mae": 2.3798,
+    "spearman": 0.8264,
+    "top10_hit": 0.8522,
+    "podium_hit": 0.6232,
+    "winner_hit": 0.6957,
+    "n_races": 23,
+    "points_finish_acc": 0.8365,
+    "podium_acc": 0.875,
+    "head_to_head_acc": 0.8477,
+    "head_to_head_finishers_acc": 0.8477,
+    "within3_acc": 0.8101,
+    "exact_acc": 0.2043,
+    "dnf_rate": 0.0
+   },
+   "grid": {
+    "position_mae": 2.4183,
+    "points_mae": 2.4423,
+    "spearman": 0.7678,
+    "top10_hit": 0.8174,
+    "podium_hit": 0.6667,
+    "winner_hit": 0.6957,
+    "n_races": 23,
+    "points_finish_acc": 0.7981,
+    "podium_acc": 0.8894,
+    "head_to_head_acc": 0.8178,
+    "head_to_head_finishers_acc": 0.8178,
+    "within3_acc": 0.7668,
+    "exact_acc": 0.1995,
+    "dnf_rate": 0.0
+   }
+  }
+ },
+ "retirements": {
+  "n": 133,
+  "rate": 0.1367,
+  "avg_risk_retired": 0.1736,
+  "avg_risk_finished": 0.1429,
+  "riskiest_share_retired": 0.3459,
+  "dnf_brier": 0.1131,
+  "dnf_brier_base_rate": 0.1181,
+  "dnf_log_loss": 0.3808,
+  "dnf_log_loss_base_rate": 0.3994,
+  "dnf_auc": 0.6611,
+  "dnf_precision_at_k": 0.3459,
+  "dnf_rate": 0.1367,
+  "dnf_pred_mean": 0.1471,
+  "by_risk_fifth": [
+   {
+    "predicted": 0.09,
+    "actual": 0.072
+   },
+   {
+    "predicted": 0.118,
+    "actual": 0.093
+   },
+   {
+    "predicted": 0.141,
+    "actual": 0.118
+   },
+   {
+    "predicted": 0.166,
+    "actual": 0.119
+   },
+   {
+    "predicted": 0.22,
+    "actual": 0.282
+   }
+  ]
+ },
+ "likely_range": {
+  "coverage_finishers": 0.8845,
+  "avg_width": 9.2
+ },
+ "per_race_finishers": {
+  "model_better": 32,
+  "level": 5,
+  "grid_better": 10
+ }
+}

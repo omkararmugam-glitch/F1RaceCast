@@ -10,14 +10,18 @@ monitoring, one-click rollback and weekly retraining.
 
 ## Highlights
 
-- **83% head-to-head accuracy.** Take any two drivers who both finish: the model says who finishes ahead
-  83% of the time. The starting grid alone gets 81%. Measured on 47 races (2025–2026) the model never trained on.
+- **83% head-to-head accuracy.** Pick any two drivers who both finish: the model calls who finishes ahead
+  83% of the time, against 81% for the starting grid. Measured on all 47 races of 2025–2026, which the
+  model never trained on.
+- **2.16 places average error for finishers** (grid alone: 2.44), and closer than the grid in 32 of 47 races.
+- **Retirements handled honestly.** Crashes and failures are scored separately, every car gets a retirement
+  risk, and every prediction comes with a likely finishing range.
 - **Explains itself.** Each prediction lists the factors that move a driver up ▲ or down ▼, such as
   qualifying gap, recent form or team reliability.
-- **Looks ahead.** Predicts every race of the announced 2027 calendar, simulates title odds from any point
-  in a season, and estimates each car's chance of retiring.
-- **Honest MLOps.** A new model only goes live if it beats the grid baseline and the current model on
-  held-out races. Every version can be compared side by side and rolled back with one click.
+- **Looks ahead.** Forecasts all 24 races of 2027, simulates title odds (sprint points included) and keeps a
+  public, append-only record of forecasts made before each race.
+- **Honest MLOps.** A new model only goes live if it beats the grid and the current model on held-out races.
+  Every version can be compared side by side and rolled back with one click.
 
 ## What's in the app
 
@@ -40,17 +44,70 @@ Both a web app (FastAPI + plain JS, dark and light themes) and a Streamlit app s
 
 ## Results
 
-Train 2014–2023, tune on 2024, **test on 2025–2026: 47 races never seen in training.**
+**Setup.** Train on 2014–2023, tune on 2024, **test on 2025–2026: 47 races (973 driver results) the model
+never saw.** The baseline is "everyone finishes where they started". All numbers below are from
+`reports/results.json`, produced by `make results` (which also draws the charts).
 
-| | Head-to-head (finishers) | Head-to-head (all) | Position error | Points yes/no | Podium yes/no | Winner correct |
-|---|---|---|---|---|---|---|
-| Grid-only baseline | 81% | 77% | 3.34 | 78% | 91% | 66% |
-| **Model** | **83%** | **79%** | **3.12** | **79%** | 91% | 66% |
+![Accuracy on held-out races](docs/results-accuracy.png)
 
-| Other models | Result on the same test races |
+### Racing accuracy (cars that finished)
+
+About 14% of cars retire, and no pre-race model can know which car will crash or break down. So the main
+scores leave retired cars out and re-rank the rest. This is what the model is actually judged on.
+
+| Held-out 2025–2026, finishers | Model | Grid only |
+|---|---|---|
+| **Head-to-head order** (headline metric) | **83.4%** | 80.7% |
+| Average position error | **2.16 places** | 2.44 |
+| Points finish called right (top 10 yes/no) | **82.6%** | 79.8% |
+| Within 3 places | **79.5%** | 75.1% |
+| Exact position | **23.2%** | 21.3% |
+| Rank correlation (Spearman) | **0.80** | 0.75 |
+| Podium called right (yes/no) | 89.8% | 90.5% |
+| Winner correct | 70% | 70% |
+
+By season: 2025 head-to-head 82.2% vs 79.6% (error 2.22 vs 2.46); 2026, with the new 22-car grid,
+84.8% vs 81.8% (error 2.10 vs 2.42).
+
+![Per-race gain over the grid](docs/results-per-race.png)
+
+### Everyone, retirements included
+
+| Held-out 2025–2026, all cars | Model | Grid only |
+|---|---|---|
+| Head-to-head order | **78.9%** | 76.5% |
+| Average position error | **3.12 places** | 3.34 |
+| Points finish called right | **79.5%** | 78.2% |
+| Podium called right | 90.5% | 90.5% |
+| Winner correct | 66% | 66% |
+
+The model gains **0.22 places per driver** over the grid (95% bootstrap interval 0.10–0.34, resampling
+whole races). Small, but real.
+
+### Retirements
+
+| Retirement-risk model (logistic regression) | Result |
 |---|---|
-| Retirement risk (logistic regression) | Brier 0.113 vs 0.118 for the average rate, AUC 0.66. Of the cars it rates riskiest, 35% retired (average 14%) |
-| Season simulator | Back-tested on every season since 2014 from a third, half and two thirds of the way through: the favourite became champion 72% of the time |
+| Retirements in the test races | 133 of 973 (13.7%) |
+| Average risk given to cars that retired / finished | 17.4% / 14.3% |
+| Of the 133 cars rated riskiest, share that retired | **34.6%** (2.5× the average) |
+| Brier score (lower is better) | 0.113 vs 0.118 for "everyone has the average risk" |
+| AUC | 0.66 |
+
+![Retirement risk vs actual retirements](docs/results-retirements.png)
+
+The risk score ranks cars usefully, but most retirements still come from cars it rated low risk. The biggest
+misses in the test races (Norris in Las Vegas 2025, Russell in Canada and Belgium 2026) had only an 8–11%
+risk. That is why retirements are scored separately instead of being hidden.
+
+**Likely finishing range.** Each prediction also gives a range (10th–90th percentile if the car finishes),
+on average about 9 places wide. It contained the real result for 88% of finishers, so it is slightly
+cautious.
+
+### Season simulator
+
+Back-tested on every season since 2014 from a third, half and two thirds of the way through: the
+simulator's favourite became champion 72% of the time.
 
 ### Live track record on real races
 
@@ -62,14 +119,17 @@ scored twice:
 - **Pre-qualifying forecast:** the saved prediction exactly as made, vs "finish in projected-grid order".
 - **Race-day:** the real grid fed to the newest stored model trained before the race, vs "finish = grid".
 
-The 2027 season's 24 forecasts were saved on 2026-12-18. For reference, a back-test on 2025–26 gives about
-77% head-to-head accuracy (finishers) for pre-qualifying forecasts and 83% race-day. See the **Next races**
-page, `GET /api/live-record`, or `python -m f1predict.ledger score`.
+All 24 forecasts for 2027 were saved on 2026-12-18. The first will be scored after the Bahrain Grand Prix
+(14 March 2027). For reference, a back-test on 2025–26 gives about 77% head-to-head accuracy (finishers) for
+pre-qualifying forecasts and 83% on race day. See the **Next races** page, `GET /api/live-record`, or
+`python -m f1predict.ledger score`.
 
-**Why not higher?** About 14% of cars retire, and crashes, safety cars and strategy are unknown before the
-start. The starting grid already explains most of the result; the model's gain over it (about 0.2
-places per driver, 95% bootstrap interval 0.02–0.26 on an earlier run) is small but real. Every number
-here comes from races the model did not train on.
+### Why not 95%?
+
+The starting grid already explains most of a race result. Crashes, safety cars, strategy calls and
+mechanical failures are unknown before the start, and 14% of cars don't finish at all. The honest ceiling
+with public data is a little above the grid, and every number here comes from races the model did not
+train on.
 
 ## How it works
 
@@ -134,7 +194,8 @@ make monitor        # drift / live-accuracy report
 make serve          # http://localhost:8000
 make mlflow         # http://localhost:5000
 make ledger         # score saved forecasts, save the next ones
-make test           # 34 tests
+make results        # held-out results + charts
+make test           # leakage, gate, upload, simulator and API tests
 ```
 
 **Streamlit:** `streamlit run streamlit_app.py`. To publish it for free, go to
@@ -154,7 +215,13 @@ retirement-risk model rated the cars that retired. Every prediction also gets a 
 finishing range (10th–90th percentile if the car finishes). The app's own predictions export can be
 re-uploaded as is: its `dnf` column keeps retired cars from being counted as finishers.
 
-![Test a dataset](docs/screenshot-upload.png)
+| Upload results | Retirements, scored separately |
+|---|---|
+| ![Test a dataset](docs/screenshot-upload.png) | ![Retirements panel](docs/screenshot-upload-retirements.png) |
+
+Try it with `GET /api/sample-dataset` (the last few races). Uploaded races that the served model was trained
+on are flagged, because its scores on them are optimistic: for an honest test use races after its data
+cut-off, or the held-out numbers in Results.
 
 ## API
 
@@ -180,7 +247,7 @@ re-uploaded as is: its `dnf` column keeps retired cars from being counted as fin
 
 ```
 src/f1predict/   data, features, model, metrics, train, registry, monitor, ledger, simulate, explain,
-                 weather, upload, service; assets/ (2027 calendar, weather cache)
+                 weather, longrun, upload, results, service; assets/ (2027 calendar, weather cache)
 api/main.py      FastAPI app (also serves the web frontend)
 frontend/        plain HTML/CSS/JS, no build step
 streamlit_app.py Streamlit version
@@ -192,6 +259,8 @@ notebooks/       the original exploration notebook
 
 - Long-run pace and tyre compounds (`src/f1predict/longrun.py`) come from FastF1, whose lap data now needs an F1 account login. Add `F1_USERNAME` and `F1_PASSWORD` as repository secrets (Settings → Secrets and variables → Actions) and the weekly job fills the history, about 40 races per run. Without them the step is skipped and those features stay empty.
 - 2027 line-ups come from `src/f1predict/assets/lineups.csv` if you fill it in, else F1DB's entry list once published, else the last 2026 race.
+- Weather comes from Open-Meteo and currently covers about half of past races; the weekly job adds more each
+  run. Until it is complete the drift monitor flags the weather features, and rain shows little effect.
 - Sprint results are simulated with the Grand Prix model, not a dedicated sprint model; fastest-lap bonuses are not modelled.
 
 Data: [F1DB](https://github.com/f1db/f1db) (CC BY 4.0). Not affiliated with Formula 1.
