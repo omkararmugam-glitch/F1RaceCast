@@ -1,15 +1,15 @@
 {
-  "created_at": "2026-12-18T08:33:03.513466+00:00",
+  "created_at": "2026-12-21T14:06:55.431181+00:00",
   "status": "warn",
   "recommendation": "investigate: recent races look different from the training data",
   "window": {
     "races": 10,
     "from": "2026 R14"
   },
-  "model_run_id": "cb3a31ba2d1d40e1af0433767a3ced58",
+  "model_run_id": "04c8b9e6de8a49f6a49f033193a97c38",
   "model_trained_through": {
     "source": "https://github.com/f1db/f1db/releases/latest/download/f1db-csv.zip",
-    "downloaded_at": "2026-12-18T08:32:50.234995+00:00",
+    "downloaded_at": "2026-12-21T14:06:32.092496+00:00",
     "bytes": 4521987,
     "latest_year": 2026,
     "latest_round": 23
@@ -17,23 +17,16 @@
   "drift": [
     {
       "feature": "air_temp",
-      "psi": 6.738,
-      "ref_mean": 21.54,
+      "psi": 6.8501,
+      "ref_mean": 21.738,
       "cur_mean": 26.15,
       "status": "alert"
     },
     {
-      "feature": "rain",
-      "psi": 1.7847,
-      "ref_mean": 0.287,
-      "cur_mean": 0.0,
-      "status": "alert"
-    },
-    {
       "feature": "drv_wet_gain",
-      "psi": 1.6946,
-      "ref_mean": 0.049,
-      "cur_mean": 0.479,
+      "psi": 2.2816,
+      "ref_mean": 0.092,
+      "cur_mean": 0.291,
       "status": "alert"
     },
     {
@@ -41,6 +34,13 @@
       "psi": 1.5296,
       "ref_mean": 0.164,
       "cur_mean": 0.153,
+      "status": "alert"
+    },
+    {
+      "feature": "rain",
+      "psi": 1.512,
+      "ref_mean": 0.265,
+      "cur_mean": 0.0,
       "status": "alert"
     },
     {
@@ -215,7 +215,7 @@
   "live_performance": {
     "races": 0,
     "metrics": null,
-    "expected_position_mae": 3.1244,
+    "expected_position_mae": 3.1716,
     "alert": false
   }
 }

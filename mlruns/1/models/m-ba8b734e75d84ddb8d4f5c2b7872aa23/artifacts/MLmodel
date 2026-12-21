@@ -1,0 +1,58 @@
+artifact_path: /home/runner/work/F1RaceCast/F1RaceCast/mlruns/1/models/m-ba8b734e75d84ddb8d4f5c2b7872aa23/artifacts
+flavors:
+  python_function:
+    env:
+      conda: conda.yaml
+      virtualenv: python_env.yaml
+    loader_module: mlflow.sklearn
+    model_path: model.skops
+    predict_fn: predict
+    python_version: 3.13.18
+  sklearn:
+    code: null
+    pickled_model: model.skops
+    serialization_format: skops
+    sklearn_version: 1.10.0
+    skops_trusted_types:
+    - sklearn.ensemble._hist_gradient_boosting.predictor.TreePredictor
+is_signature_from_type_hint: false
+mlflow_version: 3.18.2
+model_id: m-ba8b734e75d84ddb8d4f5c2b7872aa23
+model_size_bytes: 1816698
+model_uuid: m-ba8b734e75d84ddb8d4f5c2b7872aa23
+prompts: null
+run_id: 04c8b9e6de8a49f6a49f033193a97c38
+saved_input_example_info:
+  artifact_path: input_example.json
+  pandas_orient: split
+  serving_input_path: serving_input_example.json
+  type: dataframe
+signature:
+  inputs: '[{"type": "double", "name": "grid", "required": true}, {"type": "double",
+    "name": "grid_frac", "required": true}, {"type": "double", "name": "n_cars", "required":
+    true}, {"type": "double", "name": "drv_form5", "required": true}, {"type": "double",
+    "name": "drv_pts5", "required": true}, {"type": "double", "name": "drv_dnf10",
+    "required": true}, {"type": "double", "name": "drv_gain10", "required": true},
+    {"type": "double", "name": "drv_rank", "required": true}, {"type": "double", "name":
+    "team_form5", "required": true}, {"type": "double", "name": "team_pts5", "required":
+    true}, {"type": "double", "name": "team_dnf10", "required": true}, {"type": "double",
+    "name": "team_rank", "required": true}, {"type": "double", "name": "drv_circuit",
+    "required": true}, {"type": "double", "name": "champ_pos", "required": true},
+    {"type": "double", "name": "experience", "required": true}, {"type": "double",
+    "name": "teammate_gap", "required": true}, {"type": "double", "name": "round",
+    "required": true}, {"type": "double", "name": "street", "required": true}, {"type":
+    "double", "name": "quali_gap", "required": true}, {"type": "double", "name": "teammate_quali_gap",
+    "required": true}, {"type": "double", "name": "grid_penalty", "required": true},
+    {"type": "double", "name": "fp_gap", "required": true}, {"type": "double", "name":
+    "teammate_fp_gap", "required": true}, {"type": "double", "name": "fp_vs_quali",
+    "required": true}, {"type": "double", "name": "circuit_stops", "required": true},
+    {"type": "double", "name": "team_pit5", "required": true}, {"type": "double",
+    "name": "circuit_dnf", "required": true}, {"type": "double", "name": "rain", "required":
+    true}, {"type": "double", "name": "air_temp", "required": true}, {"type": "double",
+    "name": "drv_wet_gain", "required": true}, {"type": "double", "name": "longrun_gap",
+    "required": false}, {"type": "double", "name": "teammate_longrun_gap", "required":
+    false}]'
+  outputs: '[{"type": "double", "required": true}]'
+  params: null
+type_hint_from_example: false
+utc_time_created: '2026-12-21 14:06:45.877472'

@@ -527,3 +527,69 @@ made_at,year,round,race_date,race,circuitId,model_run_id,data_cutoff,driverId,co
 2026-12-18,2027,24,2027-12-12,Abu Dhabi,yas-marina,42a55adb34b04d3cabad9905f3f1bd96,2026-R23,sergio-perez,cadillac,21,20,0,0.239
 2026-12-18,2027,24,2027-12-12,Abu Dhabi,yas-marina,42a55adb34b04d3cabad9905f3f1bd96,2026-R23,lance-stroll,aston-martin,20,21,0,0.282
 2026-12-18,2027,24,2027-12-12,Abu Dhabi,yas-marina,42a55adb34b04d3cabad9905f3f1bd96,2026-R23,valtteri-bottas,cadillac,22,22,0,0.254
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,george-russell,mercedes,1,1,25,0.07
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,kimi-antonelli,mercedes,2,2,18,0.069
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,lando-norris,mclaren,3,3,15,0.08
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,max-verstappen,red-bull,5,4,12,0.078
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,isack-hadjar,red-bull,4,5,10,0.081
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,charles-leclerc,ferrari,6,6,8,0.092
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,lewis-hamilton,ferrari,7,7,6,0.099
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,oscar-piastri,mclaren,8,8,4,0.094
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,arvid-lindblad,racing-bulls,9,9,2,0.148
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,nico-hulkenberg,audi,10,10,1,0.124
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,pierre-gasly,alpine,11,11,0,0.137
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,franco-colapinto,alpine,12,12,0,0.147
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,liam-lawson,racing-bulls,14,13,0,0.145
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,oliver-bearman,haas,13,14,0,0.14
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,gabriel-bortoleto,audi,15,15,0,0.146
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,alexander-albon,williams,17,16,0,0.181
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,rafael-camara,haas,16,17,0,0.157
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,carlos-sainz-jr,williams,18,18,0,0.173
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,fernando-alonso,aston-martin,19,19,0,0.267
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,lance-stroll,aston-martin,20,20,0,0.283
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,sergio-perez,cadillac,21,21,0,0.241
+2026-12-21,2027,1,2027-03-14,Bahrain,bahrain,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,valtteri-bottas,cadillac,22,22,0,0.256
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,george-russell,mercedes,1,1,25,0.092
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,kimi-antonelli,mercedes,2,2,18,0.09
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,lando-norris,mclaren,3,3,15,0.104
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,max-verstappen,red-bull,5,4,12,0.103
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,isack-hadjar,red-bull,4,5,10,0.106
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,charles-leclerc,ferrari,6,6,8,0.12
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,lewis-hamilton,ferrari,7,7,6,0.128
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,oscar-piastri,mclaren,8,8,4,0.123
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,arvid-lindblad,racing-bulls,9,9,2,0.19
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,nico-hulkenberg,audi,10,10,1,0.16
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,pierre-gasly,alpine,11,11,0,0.176
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,franco-colapinto,alpine,12,12,0,0.189
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,liam-lawson,racing-bulls,14,13,0,0.186
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,oliver-bearman,haas,13,14,0,0.18
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,gabriel-bortoleto,audi,15,15,0,0.187
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,rafael-camara,haas,16,16,0,0.201
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,alexander-albon,williams,17,17,0,0.23
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,carlos-sainz-jr,williams,18,18,0,0.22
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,fernando-alonso,aston-martin,19,19,0,0.329
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,lance-stroll,aston-martin,20,20,0,0.347
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,sergio-perez,cadillac,21,21,0,0.299
+2026-12-21,2027,2,2027-03-21,Saudi Arabia,jeddah,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,valtteri-bottas,cadillac,22,22,0,0.317
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,george-russell,mercedes,1,1,25,0.098
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,kimi-antonelli,mercedes,2,2,18,0.097
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,lando-norris,mclaren,3,3,15,0.111
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,isack-hadjar,red-bull,4,4,12,0.113
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,max-verstappen,red-bull,5,5,10,0.11
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,charles-leclerc,ferrari,6,6,8,0.128
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,lewis-hamilton,ferrari,7,7,6,0.136
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,oscar-piastri,mclaren,8,8,4,0.131
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,arvid-lindblad,racing-bulls,9,9,2,0.201
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,nico-hulkenberg,audi,10,10,1,0.17
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,pierre-gasly,alpine,11,11,0,0.187
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,franco-colapinto,alpine,12,12,0,0.2
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,liam-lawson,racing-bulls,14,13,0,0.197
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,oliver-bearman,haas,13,14,0,0.19
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,gabriel-bortoleto,audi,15,15,0,0.198
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,alexander-albon,williams,17,16,0,0.242
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,rafael-camara,haas,16,17,0,0.213
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,carlos-sainz-jr,williams,18,18,0,0.233
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,fernando-alonso,aston-martin,19,19,0,0.345
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,lance-stroll,aston-martin,20,20,0,0.363
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,sergio-perez,cadillac,21,21,0,0.314
+2026-12-21,2027,3,2027-04-04,Australia,melbourne,04c8b9e6de8a49f6a49f033193a97c38,2026-R23,valtteri-bottas,cadillac,22,22,0,0.332
